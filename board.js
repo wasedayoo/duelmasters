@@ -50,7 +50,11 @@ const Table = (() => {
     const src = next[from];
     const group = src?.[index];
     if (!group || (part != null && !group.cards[part])) throw Error('カードを選んでください');
-    if (type === 'tap' && ['battle', 'mana'].includes(from)) {
+    if (type === 'reorder' && ['hand','temp'].includes(from)) {
+      if (!Number.isInteger(target) || !src[target]) throw Error('並べ替える位置を選んでください');
+      src.splice(index,1);
+      src.splice(target,0,group);
+    } else if (type === 'tap' && ['battle', 'mana'].includes(from)) {
       group.tapped = !group.tapped;
     } else if (type === 'flip' && ['mana','shield','battle'].includes(from)) {
       const card = group.cards[part ?? 0];
@@ -63,7 +67,14 @@ const Table = (() => {
         throw Error('別の束を選んでください');
       if (from === 'deck' && index !== 0) throw Error('山札の上から移動してください');
       let cards;
-      if (part != null) {
+      if (action.indices != null) {
+        const indices = action.indices;
+        if (from !== 'temp' || to === from || !Array.isArray(indices) || indices.length === 0 ||
+            indices[0] !== index || indices.some(i => !Number.isInteger(i) || !src[i]) ||
+            new Set(indices).size !== indices.length) throw Error('移動するカードを確認してください');
+        cards = indices.map(i => src[i].cards[0]);
+        for (const i of [...indices].sort((a,b)=>b-a)) src.splice(i,1);
+      } else if (part != null) {
         cards = group.cards.splice(part, 1);
         if (!group.cards.length) src.splice(index, 1);
       } else {
@@ -89,7 +100,7 @@ const Table = (() => {
       } else if (receiver) {
         if (bottom) receiver.cards.push(...cards);
         else receiver.cards.unshift(...cards);
-      } else if (stackable.includes(to) && from !== 'deck' && cards.length > 1) {
+      } else if (stackable.includes(to) && stackable.includes(from) && cards.length > 1) {
         dst.push(pile(cards));
       } else {
         dst.push(...cards.map(single));

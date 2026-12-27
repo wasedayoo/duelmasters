@@ -22,11 +22,6 @@ const titles = {battle:'バトルゾーン',shield:'シールドゾーン',mana:
 const empty = {battle:'カードを置いてバトルゾーンへ',mana:'手札からドラッグしてマナへ',
   temp:'山札から移してカードを確認',grave:'',hand:'手札なし',deck:'山札なし',shield:'シールドなし'};
 const suits = ['朝焼け','星の海','翠の森','宵の月','砂の丘'];
-const palette = [
-  ['#762d49','#ff8359','#ffedb4','#471e36'],['#152a69','#398be8','#a3f3ff','#111c49'],
-  ['#134457','#3ab793','#e3ffbe','#0e3440'],['#482a78','#ab7ce3','#ffe1e8','#241940'],
-  ['#a44835','#ffbe54','#fff6c2','#593025']
-];
 const sample = Array.from({length:40}, (_, i) => suits[i%5] + ' ' + (Math.floor(i/5)+1));
 let names = sample;
 // Local object URLs are shared by all copies of the same card, outside board history.
@@ -56,31 +51,18 @@ function art(c) {
   if (c.down) return back;
   const url = images.get(names[c.id]);
   if (url) return `<img class="face" draggable="false" src="${url}" alt="">`;
-  const [sky,horizon,sun,ink] = palette[c.id % 5];
-  const gradient = 'sky'+c.id;
-  const x = 32+(c.id*13)%38;
-  const hill = 45+(c.id*11)%25;
-  return `<svg viewBox="0 0 100 140" aria-hidden="true">
-    <defs><linearGradient id="${gradient}" x2="0" y2="1"><stop stop-color="${sky}"/><stop offset=".65" stop-color="${horizon}"/><stop offset="1" stop-color="${sun}"/></linearGradient></defs>
-    <rect width="100" height="140" rx="8" fill="url(#${gradient})"/>
-    <g fill="${sun}"><circle cx="${x}" cy="49" r="22"/><circle cx="${x}" cy="49" r="27" stroke="${sun}" opacity=".45" fill="none"/>
-    <path d="m17 14 1.5 4 4 1.5-4 1.5-1.5 4-1.5-4-4-1.5 4-1.5zM76 30l1 3 3 1-3 1-1 3-1-3-3-1 3-1z"/></g>
-    <path fill="${sky}" opacity=".65" d="M0 95 36 ${hill}l16 19 18-10 30 29v10H0"/>
-    <path fill="${ink}" opacity=".84" d="M0 55 38 88 59 80 75 62 100 78v62H0"/>
-    <path fill="${ink}" d="M0 83 30 99 79 82 100 67v73H0"/>
-    <path fill="${horizon}" d="m60 88-22 8 19 2-23 9 38-10-22-2z"/>
-    <rect x="3" y="3" width="94" height="134" rx="6" fill="none" stroke="${sun}" opacity=".6"/>
-    <text x="90" y="17" text-anchor="end" font-size="10" fill="white" font-weight="bold">${String(c.id+1).padStart(2,'0')}</text>
-  </svg><strong>${escapeText(names[c.id])}</strong>`;
+  return textFace(metadata[c.id]);
 }
 function piece(z,p,i) {
   const many = p.cards.length > 1;
   const stacked = many || z==='deck' && historyLog.state.deck.length>1;
   return `<div data-index="${i}" class="piece${p.tapped?' tapped':''}${stacked?' stacked':''}">
-  <button class="card" draggable="true" title="${escapeText(label(p.cards[0]))}" aria-label="${titles[z]} ${i+1}・${escapeText(label(p.cards[0]))}${many?'・束全体':''}">${art(p.cards[0])}</button>
+  <button class="card" draggable="true" aria-label="${titles[z]} ${i+1}・${escapeText(label(p.cards[0]))}${many?'・束全体':''}">${art(p.cards[0])}</button>
   ${many?`<button class="badge" title="束を展開" aria-label="束を展開">${icon('deck')}${p.cards.length}</button>`:''}</div>`;
 }
 function render(message='') {
+  hidePeek();
+  if(popup.open && popup.classList.contains('floating')) popup.close();
   const state = historyLog.state;
   for (const z of Table.zones) {
     const zone = $('[data-zone="'+z+'"]');
@@ -95,7 +77,8 @@ function render(message='') {
       <button id="take" ${total?'':'disabled'}>上から移動</button>
       <button id="shuffle" ${total>1?'':'disabled'}>${icon('shuffle')}シャッフル</button></div>`;
     if (z==='grave') actions = `<div class="actions"><button id="browse" ${total?'':'disabled'}>一覧を見る</button></div>`;
-    zone.innerHTML = `<h2>${icon(z)}${titles[z]} <span class="counter">${count}</span></h2>
+    const multi=z==='temp' && total>1?'<button id="multi">複数選択</button>':'';
+    zone.innerHTML = `<h2>${icon(z)}${titles[z]} <span class="counter">${count}</span>${multi}</h2>
       <div class="cards">${cards||`<div class="empty">${icon(z)}${empty[z]}</div>`}</div>${actions}`;
   }
   $('#undo').disabled = !historyLog.past.length;
@@ -104,11 +87,26 @@ function render(message='') {
 }
 function choose(s,message='') {
   selected=s;
-  document.querySelectorAll('.selected').forEach(e=>e.classList.remove('selected'));
+  document.querySelectorAll('.selected').forEach(e=>{
+    e.classList.remove('selected');
+    delete e.dataset.order;
+  });
+  if($('#multi')) $('#multi').textContent=s?.indices?'選択終了':'複数選択';
   const bar = $('#bar');
   if (!s) {
     bar.innerHTML = icon('drag') + (message||'カードをドラッグ、またはカードと移動先を順にクリック')+
       '<div class="space"></div>操作方法　<b>?</b>';
+    return;
+  }
+  if(s.indices) {
+    s.indices.forEach((index,i)=>{
+      const el=$('[data-zone="temp"] [data-index="'+index+'"]');
+      el.classList.add('selected');
+      el.dataset.order=i+1;
+    });
+    bar.innerHTML='<b>'+s.indices.length+'枚選択中</b>移動する順に選び、移動先をクリック<div class="space"></div>';
+    bar.append(makeButton('すべて選択',()=>choose({from:'temp',index:0, indices:historyLog.state.temp.map((_,i)=>i)})),
+      makeButton('選択解除',()=>choose(null)));
     return;
   }
   const {from,index,part}=s;
@@ -119,6 +117,7 @@ function choose(s,message='') {
   bar.innerHTML='<b>'+escapeText(name)+'</b>移動先を選択<div class="space"></div>';
   const act=(text,fn)=>bar.append(makeButton(text,fn));
   const visible=group.cards[part??0];
+  if(!visible.down) act('詳細',()=>viewText(visible));
   if(!visible.down && images.has(names[visible.id])) {
     act('拡大',()=>openPanel(label(visible),'<div class="preview">'+art(visible)+'</div>'));
   }
@@ -135,7 +134,10 @@ function makeButton(text,fn,primary=false) {
   if(primary) btn.className='primary';
   return btn;
 }
-function openPanel(title,html,buttons=[]) {
+function openPanel(title,html,buttons=[],floating=false) {
+  hidePeek();
+  popup.classList.remove('drag-away');
+  popup.classList.toggle('floating',floating);
   $('#heading').textContent=title;
   $('#error').textContent='';
   content.innerHTML=html;
@@ -145,7 +147,7 @@ function openPanel(title,html,buttons=[]) {
     for(const opts of buttons) row.append(makeButton(...opts));
     content.append(row);
   }
-  if(!popup.open) popup.showModal();
+  if(!popup.open) floating ? popup.show() : popup.showModal();
 }
 $('#close').onclick=()=>popup.close();
 function run(action) {
@@ -161,9 +163,18 @@ function run(action) {
 function browse(from,index) {
   const grave=from==='grave';
   const groups=historyLog.state[from];
-  openPanel(grave?'墓地の一覧':'束の中身', '<p>移動したいカードを選んでから、盤面で移動先を指定します。</p><div class="list"></div>');
+  choose(null);
+  openPanel(grave?'墓地の一覧':'束の中身', '<p>カードを直接ドラッグするか、1枚を選んで移動先をクリックします。</p><div class="list"></div>',[],true);
   function option(s,text,c) {
     const btn=makeButton('',()=>{popup.close();choose(s)});
+    btn.draggable=true;
+    btn.ondragstart=e=>{
+      dragging=s;
+      e.dataTransfer.effectAllowed='move';
+      e.dataTransfer.setData('text/plain','card');
+      requestAnimationFrame(()=>{ if(dragging && popup.open) popup.classList.add('drag-away') });
+    };
+    btn.ondragend=()=>{dragging=null;clearOver();popup.classList.remove('drag-away')};
     if(c) btn.innerHTML='<span class="mini">'+art(c)+'</span>';
     btn.append(text);
     $('.list').append(btn);
@@ -177,6 +188,7 @@ function browse(from,index) {
 }
 function move(source,to,target) {
   if(!source) return;
+  if(source.indices && !source.indices.length) return;
   if(!Table.stackable.includes(to)) target=null;
   if(source.from===to && (target===source.index || !Table.stackable.includes(to))) {
     choose(null);
@@ -228,11 +240,17 @@ main.onclick=e=>{
   if(b?.id==='take') return take();
   if(b?.id==='draw') return move({from:'deck',index:0},'hand');
   if(b?.id==='browse') return browse('grave');
+  if(b?.id==='multi') return choose(selected?.indices?null:{from:'temp',indices:[]});
   const dest=locationOf(e.target);
   if(!dest) return;
   const {from,index}=dest;
   if(b?.classList.contains('badge')) return browse(from,index);
   if(selected) {
+    if(selected.indices && from==='temp'){
+      if(index==null) return;
+      const indices=selected.indices.includes(index)?selected.indices.filter(i=>i!==index):[...selected.indices,index];
+      return choose({from,index:indices[0],indices});
+    }
     if(selected.from===from && !Table.stackable.includes(from) && index!=null && selected.index!==index)
       return choose(dest);
     return move(selected,from,index);
@@ -245,7 +263,8 @@ function clearOver() {
 main.ondragstart=e=>{
   if(!e.target.matches('.card')) return e.preventDefault();
   dragging=locationOf(e.target);
-  if(selected && selected.from===dragging.from && selected.index===dragging.index) dragging=selected;
+  if(selected && selected.from===dragging.from &&
+    (selected.indices ? selected.indices.includes(dragging.index) : selected.index===dragging.index)) dragging=selected;
   e.dataTransfer.effectAllowed='move';
   e.dataTransfer.setData('text/plain','card');
 };
@@ -256,14 +275,21 @@ main.ondragover=e=>{
   if(!dest) return;
   e.preventDefault();
   e.dataTransfer.dropEffect='move';
-  const target=Table.stackable.includes(dest.from)&&dest.index!=null?'.piece':'section';
+  const reorder=dragging.from===dest.from && ['temp','hand'].includes(dest.from);
+  const target=(Table.stackable.includes(dest.from)||reorder)&&dest.index!=null?'.piece':'section';
   e.target.closest(target).classList.add('over');
 };
 main.ondrop=e=>{
   e.preventDefault();
   const dest=locationOf(e.target);
   clearOver();
-  if(dest && dragging) move(dragging,dest.from,dest.index);
+  if(popup.open) popup.close();
+  if(dest && dragging) {
+    if(dest.from===dragging.from && ['temp','hand'].includes(dest.from) && !dragging.indices){
+      const target=dest.index??historyLog.state[dest.from].length-1;
+      if(target!==dragging.index) run({...dragging,type:'reorder',target});
+    } else move(dragging,dest.from,dest.index);
+  }
   dragging=null;
 };
 main.ondragend=()=>{dragging=null;clearOver()};
@@ -356,28 +382,23 @@ $('#images').onclick=()=>{
   $('#batch').onchange=e=>readImages(e.target.files);
   showImages();
 };
-$('#custom').onclick=()=>{
-  openPanel('デッキを変更','<p>カード名を1行に1枚ずつ、計40枚入力してください。変更すると現在の盤面と操作履歴をリセットします。</p><label>カード名<textarea id="names"></textarea></label>',
-    [['サンプルを入力',()=>$('#names').value=sample.join('\n')],['このデッキで開始',()=>{
-      const input=$('#names').value.split('\n').map(s=>s.trim()).filter(Boolean);
-      if(input.length!==40) return $('#error').textContent='現在'+input.length+'枚です。40枚を入力してください。';
-      names=input;
-      for(const name of images.keys()) if(!names.includes(name)) setImage(name,null);
-      $('#deckName').textContent=names.every((s,i)=>s===sample[i])?'サンプルデッキ':'マイデッキ';
-      historyLog=new Table.History();
-      popup.close();
-      render();
-    },true]]);
-  $('#names').value=names.join('\n');
-};
 $('#help').onclick=()=>openPanel('操作方法',`
+  <p><b>並べ替え</b>　手札やどこでもないゾーンでは、移したい位置のカードにドラッグします。「複数選択」ではクリックした順にまとめて移動できます。</p>
+  <p><b>カードの確認</b>　表向きのカードにカーソルを合わせると効果が表示されます。カード選択後の「詳細」で全文の確認や編集ができます。</p>
   <p><b>カード画像</b>　デッキを選んだ後、「カード画像」で手元の画像を設定できます。表向きのカードを選ぶと「拡大」で確認できます。</p>
   <p><b>移動</b>　カードをドラッグするか、カードと移動先を順にクリックします。選択中は画面下部に操作が表示されます。</p>
   <p><b>重ねる</b>　シールドやバトルゾーンのカードに別のカードを置きます。空き領域に置くと独立します。</p>
   <p><b>束から抜く</b>　右下の枚数を押し、1枚を選んで移動先をクリックします。束全体はそのままドラッグできます。</p>
   <p><b>山札の確認</b>　「上から移動」でどこでもないゾーンに移し、自由に振り分けます。</p>
   <p><b>取り消し</b>　Ctrl / ⌘ + Z で元に戻し、Shift を加えるとやり直せます。履歴はページを閉じるか再読み込みすると消えます。</p>`);
+document.addEventListener('pointerdown',e=>{
+  if(popup.open && popup.classList.contains('floating') && !popup.contains(e.target)) popup.close();
+},true);
 document.addEventListener('keydown',e=>{
+  if(popup.open && popup.classList.contains('floating') && e.key==='Escape') {
+    popup.close();
+    return;
+  }
   if(popup.open) return;
   if(e.key==='Escape') choose(null);
   if(e.key==='?') $('#help').click();
@@ -386,4 +407,3 @@ document.addEventListener('keydown',e=>{
     $(e.shiftKey?'#redo':'#undo').click();
   }
 });
-render();

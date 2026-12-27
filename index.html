@@ -6,12 +6,15 @@
   <title>Deckroom | 一人回しテーブル</title>
   <link rel="stylesheet" href="style.css">
   <script defer src="board.js"></script>
+  <script defer src="recipe.js"></script>
   <script defer src="app.js"></script>
+  <script defer src="cards.js"></script>
 </head>
 <body>
   <header>
     <div class="brand"><svg viewBox="0 0 36 36" aria-hidden="true"><g fill="none" stroke="currentColor" stroke-width="2.6" stroke-linejoin="round"><path d="M3 9 17 2l16 8-15 8zM3 16l15 9 15-8M3 23l15 9 15-8"/></g></svg>Deckroom</div>
-    <button id="custom"><span id="deckName">サンプルデッキ</span><span data-icon="down"></span></button>
+    <button id="custom" title="デッキを読み込む"><span id="deckName">サンプルデッキ</span><span data-icon="down"></span></button>
+    <button id="loadUrl">URL読込</button>
     <button id="images">カード画像</button>
     <div class="space"></div>
     <button id="undo" title="元に戻す (Ctrl+Z)"><span data-icon="undo"></span>元に戻す</button>
@@ -31,6 +34,7 @@
     </aside>
   </main>
   <footer id="bar" aria-live="polite"></footer>
+  <div id="peek" hidden aria-hidden="true"></div>
   <dialog id="popup" aria-labelledby="heading">
     <div class="dialogbar"><h2 id="heading"></h2><button id="close" aria-label="閉じる">×</button></div>
     <div id="content"></div>

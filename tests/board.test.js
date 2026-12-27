@@ -2,6 +2,25 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {History, validate} = require('../board.js');
 
+test('reordering and multiple selection preserve the chosen order and undo together',()=>{
+  const {log,move}=start();
+  move('deck','temp',{count:5});
+  const original=structuredClone(log.state);
+  const ids=original.temp.map(p=>p.cards[0].id);
+  log.run({type:'reorder',from:'temp',index:0,target:3});
+  assert.deepEqual(log.state.temp.map(p=>p.cards[0].id),[ids[1],ids[2],ids[3],ids[0],ids[4]]);
+  move('temp','deck',{index:3,indices:[3,1,4],position:26});
+  assert.deepEqual(log.state.deck.slice(-3).map(p=>p.cards[0].id),[ids[0],ids[2],ids[4]]);
+  assert.equal(log.state.temp.length,2);
+  log.undo();
+  log.undo();
+  assert.deepEqual(log.state,original);
+  assert.throws(()=>move('temp','hand',{indices:[0,0]}));
+  move('temp','shield',{indices:[0,2,4]});
+  assert.equal(log.state.shield.length,8);
+  validate(log.state);
+});
+
 function start() {
   const log = new History();
   const move = (from,to,opts={}) => log.run({type:'move',from,to,index:0,...opts});

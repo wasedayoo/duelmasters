@@ -38,6 +38,30 @@ URL読込時のみ、ブラウザから DECK MAKER の公開データ配信先�
 
 同じ名前のカードには共通の画像が表示されます。表向きのカードを選んで「拡大」を押すと大きく表示できます。裏向きのカードには共通の裏面を使います。画像はブラウザ内でのみ扱い、再読み込みやページを閉じる操作で解除されます。デッキ変更時は新しいデッキにもある名前の画像だけを引き継ぎます。
 
+## Dockerで配信する
+
+静的ファイル6点を専用のNginxコンテナで配信します。初期設定ではホストの `127.0.0.1:8001` で待ち受けます。Cloudflare Tunnelが別のコンテナで動いている場合は、リポジトリ直下の `.env` に `DECKROOM_BIND=<ホストのTailscale IPv4アドレス>` を記入してください。アドレスは `tailscale ip -4` で確認できます。`.env` はGitの管理対象外です。
+
+```sh
+docker-compose up -d --build deckroom
+docker-compose ps
+```
+
+Compose v2では `docker-compose` を `docker compose` に読み替えてください。更新時は同じコマンドでイメージを再作成します。停止するときはこのディレクトリから `docker-compose stop deckroom` を実行します。
+
+### Cloudflare Tunnelの公開ルート
+
+[Cloudflareの手順](https://developers.cloudflare.com/cloudflare-one/networks/routes/add-routes/)に沿って、既存のトンネルに以下の Published application ルートを追加します。暗記アプリのルートはそのままにします。
+
+| 項目 | 設定 |
+| --- | --- |
+| ホスト名 | `duelmasters.wappyaomori.com` |
+| パス | 空欄 |
+| サービス | HTTP |
+| 接続先 | `<DECKROOM_BINDの値>:8001` |
+
+Cloudflare側の設定後はHTTPSの公開URLで起動を確認します。アプリ独自のログイン画面はありません。公開範囲を限定する場合はCloudflare Accessで設定してください。デッキや盤面は各ブラウザ内で処理します。
+
 ## 仕様とテスト
 
 - [基本仕様書](docs/specification.md)

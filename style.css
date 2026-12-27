@@ -84,6 +84,16 @@ textarea{resize:vertical;width:100%;height:190px}
 .list button{justify-content:start;white-space:normal;text-align:left;overflow-wrap:anywhere}
 .mini{--w:46px;--h:64px;cursor:pointer}
 .mini strong{display:none}
+.face{display:block;width:100%;height:100%;object-fit:contain;pointer-events:none}
+.preview .face{height:min(65vh,620px)}
+#imageList{overflow:auto;max-height:40vh}
+.imageRow{display:flex;align-items:center;gap:8px;padding:6px;border-bottom:1px solid var(--edge)}
+.imageRow div{width:34px;height:48px;background:#20304b;border-radius:4px;overflow:hidden}
+.imageRow img{width:100%;height:100%;object-fit:contain}
+.imageRow span{flex:1;overflow-wrap:anywhere}
+#batch{width:100%}
+#imageStatus{color:var(--mint)}
+#error{overflow-wrap:anywhere}
 @media(max-height:780px){
   :root{--w:clamp(62px,11vh,84px)}
   body{grid-template-rows:56px 1fr 48px}

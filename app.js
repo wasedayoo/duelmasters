@@ -29,6 +29,8 @@ const palette = [
 ];
 const sample = Array.from({length:40}, (_, i) => suits[i%5] + ' ' + (Math.floor(i/5)+1));
 let names = sample;
+// Local object URLs are shared by all copies of the same card, outside board history.
+const images = new Map();
 let historyLog = new Table.History();
 let selected = null;
 let dragging = null;
@@ -52,6 +54,8 @@ ${Array.from({length:11},(_,i)=>`<path d="M8 ${10+i*3} 92 ${100+i*3}M8 ${100+i*3
 </svg>`;
 function art(c) {
   if (c.down) return back;
+  const url = images.get(names[c.id]);
+  if (url) return `<img class="face" draggable="false" src="${url}" alt="">`;
   const [sky,horizon,sun,ink] = palette[c.id % 5];
   const gradient = 'sky'+c.id;
   const x = 32+(c.id*13)%38;
@@ -114,6 +118,10 @@ function choose(s,message='') {
   $('[data-zone="'+from+'"] [data-index="'+index+'"]')?.classList.add('selected');
   bar.innerHTML='<b>'+escapeText(name)+'</b>移動先を選択<div class="space"></div>';
   const act=(text,fn)=>bar.append(makeButton(text,fn));
+  const visible=group.cards[part??0];
+  if(!visible.down && images.has(names[visible.id])) {
+    act('拡大',()=>openPanel(label(visible),'<div class="preview">'+art(visible)+'</div>'));
+  }
   if(multi) act('束を展開',()=>browse(from,index));
   if(from==='battle'||from==='mana') act(group.tapped?'アンタップ':'タップ',()=>run({...s,type:'tap'}));
   if(['battle','shield','mana'].includes(from) && (!multi||part!=null)) act('裏返す',()=>run({...s,type:'flip'}));
@@ -267,12 +275,94 @@ $('#undo').onclick=()=>step('undo');
 $('#redo').onclick=()=>step('redo');
 $('#deal').onclick=()=>openPanel('同じデッキで配り直す','<p>40枚をシャッフルし、シールドと手札に5枚ずつ配ります。配り直しも取り消せます。</p>',
   [['キャンセル',()=>popup.close()],['配り直す',()=>run({type:'deal'}),true]]);
+function setImage(name,url) {
+  if(images.has(name)) URL.revokeObjectURL(images.get(name));
+  if(url) images.set(name,url);
+  else images.delete(name);
+}
+
+async function readImages(files,assignedName) {
+  const panel=$('#imageList');
+  const failures=[];
+  let count=0;
+  const byName=new Map(names.map(name=>[name.normalize('NFC'),name]));
+  for(const file of files){
+    const name=assignedName??byName.get(file.name.replace(/\.[^.]+$/,'').normalize('NFC'));
+    if(!name || !['image/jpeg','image/png','image/webp'].includes(file.type)){
+      failures.push(file.name);
+      continue;
+    }
+    const url=URL.createObjectURL(file);
+    const img=new Image();
+    img.src=url;
+    try{
+      await img.decode();
+    }catch{
+      URL.revokeObjectURL(url);
+      failures.push(file.name);
+      continue;
+    }
+    if(!popup.open || !panel.isConnected) {
+      URL.revokeObjectURL(url);
+      break;
+    }
+    setImage(name,url);
+    count++;
+  }
+  render();
+  if(!panel.isConnected) return;
+  showImages();
+  $('#imageStatus').textContent=count+'件を読み込みました。';
+  $('#error').textContent=failures.length?'名前または形式を確認してください。 '+failures.join('、'):'';
+}
+
+function showImages() {
+  const list=$('#imageList');
+  list.replaceChildren();
+  for (const name of new Set(names)) {
+    const row=document.createElement('div');
+    row.className='imageRow';
+    const thumb=document.createElement('div');
+    if(images.has(name)){
+      const img=new Image();
+      img.src=images.get(name);
+      img.alt='';
+      thumb.append(img);
+    }
+    const caption=document.createElement('span');
+    caption.textContent=name;
+    const input=document.createElement('input');
+    input.type='file';
+    input.accept=$('#batch').accept;
+    input.hidden=true;
+    input.onchange=()=>readImages(input.files,name);
+    row.append(thumb,caption,input,makeButton(images.has(name)?'変更':'選択',()=>input.click()));
+    if(images.has(name)) row.append(makeButton('外す',()=>{
+      setImage(name,null);
+      $('#imageStatus').textContent='';
+      showImages();
+      render();
+    }));
+    list.append(row);
+  }
+}
+$('#images').onclick=()=>{
+  openPanel('カード画像',`
+    <p>画像を個別に選ぶか、カード名と同じファイル名の画像をまとめて読み込めます。同名のカードには同じ画像を使います。</p>
+    <label>一括選択（JPEG・PNG・WebP）<input type="file" id="batch" accept="image/jpeg,image/png,image/webp" multiple></label>
+    <small>画像はこのページ内だけで使用し、再読み込みすると消えます。</small>
+    <output id="imageStatus"></output>
+    <div id="imageList"></div>`,[['完了',()=>popup.close(),true]]);
+  $('#batch').onchange=e=>readImages(e.target.files);
+  showImages();
+};
 $('#custom').onclick=()=>{
   openPanel('デッキを変更','<p>カード名を1行に1枚ずつ、計40枚入力してください。変更すると現在の盤面と操作履歴をリセットします。</p><label>カード名<textarea id="names"></textarea></label>',
     [['サンプルを入力',()=>$('#names').value=sample.join('\n')],['このデッキで開始',()=>{
       const input=$('#names').value.split('\n').map(s=>s.trim()).filter(Boolean);
       if(input.length!==40) return $('#error').textContent='現在'+input.length+'枚です。40枚を入力してください。';
       names=input;
+      for(const name of images.keys()) if(!names.includes(name)) setImage(name,null);
       $('#deckName').textContent=names.every((s,i)=>s===sample[i])?'サンプルデッキ':'マイデッキ';
       historyLog=new Table.History();
       popup.close();
@@ -281,6 +371,7 @@ $('#custom').onclick=()=>{
   $('#names').value=names.join('\n');
 };
 $('#help').onclick=()=>openPanel('操作方法',`
+  <p><b>カード画像</b>　デッキを選んだ後、「カード画像」で手元の画像を設定できます。表向きのカードを選ぶと「拡大」で確認できます。</p>
   <p><b>移動</b>　カードをドラッグするか、カードと移動先を順にクリックします。選択中は画面下部に操作が表示されます。</p>
   <p><b>重ねる</b>　シールドやバトルゾーンのカードに別のカードを置きます。空き領域に置くと独立します。</p>
   <p><b>束から抜く</b>　右下の枚数を押し、1枚を選んで移動先をクリックします。束全体はそのままドラッグできます。</p>

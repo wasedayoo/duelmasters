@@ -89,7 +89,44 @@ def exercise(page):
     page.click("#undo")
     page.click("#draw")
     assert page.is_disabled("#redo")
+    test_images(page)
     assert not errors, errors
+
+
+def test_images(page):
+    # A screenshot of an original sample card serves as a local image fixture.
+    fixture = page.locator('[data-zone="hand"] .card').first.screenshot()
+    page.click("#custom")
+    page.fill("#names", "\n".join(["テスト"] * 40))
+    page.get_by_text("このデッキで開始").click()
+    original = page.evaluate("historyLog.state")
+    page.click("#images")
+    assert page.locator(".imageRow").count() == 1
+    file = {"name": "テスト.png", "mimeType": "image/png", "buffer": fixture}
+    page.set_input_files("#batch", [file, {**file, "name": "不一致.png"}])
+    page.wait_for_selector(".imageRow img")
+    assert "不一致" in page.inner_text("#error")
+    page.get_by_text("完了").click()
+    assert page.evaluate("historyLog.state") == original
+    assert page.locator('[data-zone="hand"] img').count() == 5
+    assert page.locator('[data-zone="deck"] img, [data-zone="shield"] img').count() == 0
+    page.locator('[data-zone="hand"] .card').first.click()
+    page.get_by_text("拡大").click()
+    assert page.locator(".preview img").evaluate("img => img.naturalWidth > 0")
+    page.click("#close")
+    page.keyboard.press("Escape")
+    page.locator('[data-zone="shield"] .card').first.click()
+    page.get_by_text("裏返す").click()
+    assert page.locator('[data-zone="shield"] img').count() == 1
+    page.click("#undo")
+    assert page.locator('[data-zone="shield"] img').count() == 0
+    page.click("#images")
+    page.get_by_text("外す").click()
+    assert page.locator("main img").count() == 0
+    page.set_input_files(".imageRow input", {**file, "name": "photo.png"})
+    page.wait_for_selector(".imageRow img")
+    page.get_by_text("完了").click()
+    assert page.locator('[data-zone="hand"] img').count() == 5
 
 
 if __name__ == "__main__":

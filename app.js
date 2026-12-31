@@ -69,8 +69,8 @@ let names = sample;
 // Local object URLs are shared by all copies of the same card, outside board history.
 const images = new Map();
 const codeImages = new Map();
-// Look up the current text on entry so edits and restored decks work alike.
-const createHistory = cfg => new Table.History(cfg, id => metadata[id]?.text);
+// Read current card data on entry so edits and restored decks work alike.
+const createHistory = cfg => new Table.History(cfg, id => metadata[id]);
 let historyLog = createHistory();
 let selected = null;
 let dragging = null;
@@ -200,10 +200,10 @@ function fitMana() {
 }
 window.addEventListener('resize',fitMana);
 
-function manaSummary(c,tapped) {
+function manaSummary(c,tapped,multicolor) {
   const info=c.down?null:metadata[c.id];
   const cost=info?.cost!=='' && info?.cost!=null?String(info.cost):'–';
-  const swatch=info?tint(info):'#8aa6cc';
+  const swatch=multicolor?colors['無色']:info?tint(info):'#8aa6cc';
   return `<span class="manaSummary" style="--ink:${swatch}" aria-hidden="true">
     <span class="manaCost">${c.down?'?':escapeText(cost)}</span>
     <span class="manaName">${escapeText(label(c))}</span>
@@ -221,8 +221,12 @@ function piece(z,p,i) {
   const mark=numbers.length?`<span class="lifeBadge">${icon('shield')}EX ${numbers.join('・')}</span>`:'';
   const stateText=z==='mana' || z==='battle' ? (p.tapped?'・タップ中':'・アンタップ'):'';
   const lifeText=numbers.length?'・EXライフ '+numbers.join('、'):'';
+  const mana=z==='mana' && !p.cards[0].down ? Table.manaColors(metadata[p.cards[0].id]) : [];
+  const colorText=mana.length?'・'+mana.join('、'):'';
+  const band=mana.length>1?`<span class="manaColors" aria-hidden="true">${mana.map(color=>
+    `<b style="background:${colors[color]}">${color}</b>`).join('')}</span>`:'';
   return `<div data-index="${i}" ${numbers.length?'data-life="'+numbers.join(' ')+'"':''} class="piece${p.tapped?' tapped':''}${stacked?' stacked':''}">
-  <button class="card" draggable="true" aria-label="${titles[z]} ${i+1}・${escapeText(label(p.cards[0]))}${many?'・束全体':''}${stateText}${lifeText}">${art(p.cards[0])}${z==='mana'?manaSummary(p.cards[0],p.tapped):''}</button>${mark}
+  <button class="card" draggable="true" aria-label="${titles[z]} ${i+1}・${escapeText(label(p.cards[0]))}${many?'・束全体':''}${colorText}${stateText}${lifeText}">${art(p.cards[0])}${z==='mana'?manaSummary(p.cards[0],p.tapped,!!band):''}${band}</button>${mark}
   ${many?`<button class="badge" title="束を展開" aria-label="束を展開">${icon('deck')}${p.cards.length}</button>`:''}</div>`;
 }
 function render(message='') {
@@ -263,7 +267,8 @@ function render(message='') {
     const mana=z==='mana'?`<span class="manaCount">未タップ <b>${groups.filter(p=>!p.tapped).length}</b> / ${total}</span>
       <select id="manaMode" aria-label="マナの表示方法">
         <option value="auto">自動切替</option><option value="compact">一覧表示</option><option value="normal">カード表示</option>
-      </select>`:'';
+      </select>
+      <button id="untapMana" ${groups.some(p=>p.tapped)?'':'disabled'}>全てアンタップ</button>`:'';
     const oldRow=zone.querySelector('.cards');
     const scrollTop=oldRow?.scrollTop||0, scrollLeft=oldRow?.scrollLeft||0;
     zone.innerHTML = `<h2>${icon(z)}${titles[z]} ${mana||'<span class="counter">'+count+'</span>'}${multi}</h2>
@@ -683,6 +688,7 @@ main.addEventListener('focusout',()=>highlightLinks(null));
 main.onclick=e=>{
   const b=e.target.closest('button');
   if(e.target.closest('#manaMode')) return;
+  if(b?.id==='untapMana') return run({type:'untapMana'},'マナを全てアンタップしました');
   if(b?.dataset.rite) return run({type:'zeronRite',rite:b.dataset.rite});
   if(b?.id==='doruUnseal') return run({type:'dorumagedonUnseal'});
   if(b?.id==='doruSeal') return run({type:'dorumagedonSeal'});
@@ -1124,7 +1130,7 @@ $('#images').onclick=()=>{
   showImages();
 };
 $('#help').onclick=()=>openPanel('操作方法',`
-  <p><b>マナ</b>　1列に収まらないときは一覧に切り替わります。点線と金色の矢印はタップ中です。左のメニューで表示を固定できます。</p>
+  <p><b>マナ</b>　多色カードはタップして置かれ、色帯に各文明が表示されます。「全てアンタップ」でマナだけをまとめて起こせます。1列に収まらないときは一覧に切り替わり、タップ中は点線と金色の矢印で示します。左のメニューで表示を固定できます。</p>
   <p><b>山札の上から移動</b>　1〜5枚のボタンでどこでもないゾーンに直接移動します。枚数入力と移動先の指定もできます。</p>
   <p><b>EXライフ</b>　登場時に山札の上から通常は1枚、エクストラEXライフは2枚まで、裏向きでシールドに追加します。対応する番号がクリーチャーにも付きます。手動で目印を設定・解除することもできます。</p>
   <p><b>移動・タップ</b>　カードをドラッグするか、カードと移動先を順にクリックします。バトルゾーンとマナゾーンのカード（および卍誕後の零龍など）は2連打でもタップ・アンタップできます。</p>

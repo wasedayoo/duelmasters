@@ -7,6 +7,7 @@ const Table = (() => {
   const zeronRites = ['hand', 'grave', 'destroy', 'revive'];
   const pile = cards => ({ cards, tapped: false });
   const single = card => pile([card]);
+  const manaColors = info => ['光','水','闇','火','自然'].filter(color => info?.colors?.includes(color));
 
   function shuffle(items) {
     for (let i = items.length - 1; i > 0; i--) {
@@ -142,10 +143,14 @@ const Table = (() => {
     }
   }
 
-  function apply(state, action, cfg, cardText) {
+  function apply(state, action, cfg, cardInfo) {
     const {type, from, index, part, count = 1, to, target, bottom, position, down} = action;
     if (type === 'deal') return deal(cfg);
     const next = structuredClone(state);
+    if (type === 'untapMana') {
+      for (const group of next.mana) group.tapped = false;
+      return next;
+    }
     if (type === 'extraLife' || type === 'clearExtraLife') {
       if (type === 'extraLife') setExtraLife(next, action);
       else next.extraLife = next.extraLife.filter(link => link.shieldId !== action.shieldId);
@@ -297,6 +302,12 @@ const Table = (() => {
           else receiver.cards.unshift(...normalCards);
         } else if (stackable.includes(to) && stackable.includes(from) && normalCards.length > 1) {
           dst.push(pile(normalCards));
+        } else if (to === 'mana') {
+          for (const card of normalCards) {
+            const group = single(card);
+            group.tapped = manaColors(cardInfo(card.id)).length > 1;
+            dst.push(group);
+          }
         } else {
           dst.push(...normalCards.map(single));
         }
@@ -306,7 +317,7 @@ const Table = (() => {
           for (const card of normalCards) {
             if (!next.deck.length) break;
             if (card.down || !dst.some(p => p.cards[0] === card)) continue;
-            const count = extraLifeCount(cardText(card.id));
+            const count = extraLifeCount(cardInfo(card.id)?.text);
             for (let i = 0; i < count && next.deck.length; i++) {
               setExtraLife(next, {battleId: card.id, fromDeck: true}, count);
             }
@@ -324,15 +335,15 @@ const Table = (() => {
   }
 
   class History {
-    constructor(cfg = {}, cardText = () => '') {
-      this.cardText = cardText;
+    constructor(cfg = {}, cardInfo = () => undefined) {
+      this.cardInfo = cardInfo;
       this.config = normalizeConfig(cfg);
       this.state = deal(this.config);
       this.past = [];
       this.future = [];
     }
     run(action) {
-      const next = apply(this.state, action, this.config, this.cardText);
+      const next = apply(this.state, action, this.config, this.cardInfo);
       this.past.push(this.state);
       this.state = next;
       this.future.length = 0;
@@ -348,7 +359,7 @@ const Table = (() => {
       this.state = this.future.pop();
     }
   }
-  return {History, zones, stackable, zeronRites, validate, extraLifeCount};
+  return {History, zones, stackable, zeronRites, validate, extraLifeCount, manaColors};
 })();
 
 if (typeof module !== 'undefined') module.exports = Table;

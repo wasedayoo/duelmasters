@@ -200,18 +200,35 @@ textarea.shortArea{height:76px}
 }
 
 /* Keep the mana controls in the zone's existing label column. */
-[data-zone=mana] h2{width:clamp(125px,11vw,165px);align-content:start}
+[data-zone=mana] h2{width:clamp(125px,11vw,165px);align-content:start;align-self:center;padding-top:0;row-gap:5px}
 .manaCount{width:100%;font-size:12px;color:#adbfcc;font-weight:500;font-variant-numeric:tabular-nums}
 .manaCount b{color:var(--mint);font-size:15px}
-#manaMode{pointer-events:auto;padding:4px 6px;font-size:12px;background:#192f37;border-color:#335059}
+#manaMode,#untapMana{pointer-events:auto;width:108px;padding:4px 6px;font-size:12px;background:#192f37;border-color:#335059}
+#untapMana{background:#183e3c;color:var(--mint);border-color:#337460}
+#untapMana:hover:enabled{background:#21534b;border-color:var(--mint)}
+/* Keep the civilization names upright even when the card rotates. */
+.manaColors{
+  position:absolute;inset:auto 0 0;display:flex;gap:1px;pointer-events:none;
+  background:#101d2a;color:#0b1724;border-radius:4px;overflow:hidden;
+  font-size:clamp(10px,calc(var(--w)*.145),13px);line-height:17px;text-align:center;
+}
+.manaColors b{flex:1 0 auto}
+.piece:not(.tapped):has(.manaColors) .paper{padding-bottom:18px}
+.cards:not(.compact) .tapped .card:has(.manaColors){
+  transform:none;width:var(--h);height:calc(var(--w) + 17px);
+}
+.cards:not(.compact) .tapped .card:has(.manaColors) :is(.face,.paper){
+  position:absolute;top:0;right:0;width:var(--w);height:var(--h);
+  transform-origin:top right;transform:rotate(90deg) translateX(100%);
+}
 .manaSummary{display:none}
 [data-zone=mana] .cards{margin-right:0;gap:8px}
 [data-zone=mana] .compact{
   display:grid;grid-template-columns:repeat(auto-fit,minmax(109px,1fr));
-  grid-auto-rows:clamp(37px,5.35vh,54px);align-content:safe center;gap:6px;padding:6px 10px;
+  grid-auto-rows:clamp(42px,5.5vh,54px);align-content:safe center;gap:4px 6px;padding:4px 10px;
 }
 .compact .piece,.compact .piece .card{width:100%;height:100%;min-width:0;transform:none;border-radius:7px}
-.compact .card>:not(.manaSummary){display:none}
+.compact .card>:not(.manaSummary,.manaColors){display:none}
 .compact .manaSummary{
   display:flex;gap:6px;align-items:center;padding:3px 6px;width:100%;height:100%;
   color:#ecf5fa;background:color-mix(in srgb,var(--ink) 10%,#101d2a);
@@ -225,13 +242,20 @@ textarea.shortArea{height:76px}
 .manaState{margin-left:auto;color:#ffcd77;flex:none;width:16px;height:16px}
 .manaState:empty{display:none}
 .compact .tapped .manaName{font-size:11px}
+.compact .manaColors{inset:auto 2px 2px;font-size:10px;line-height:13px}
+.compact .piece:has(.manaColors) .manaSummary{padding-block:0 14px}
+.compact .piece:has(.manaColors) .manaName{font-size:11px;line-height:1.13}
+@media(max-height:720px){
+  [data-zone=mana] .compact{grid-auto-rows:clamp(37px,calc((100dvh - 218px)/12),42px)}
+  .compact .piece:has(.manaColors) .manaName{font-size:10px;line-height:1.05}
+}
 @media(max-width:1120px){
   [data-zone=mana] .compact{grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:4px}
   .compact .manaSummary{gap:4px;padding:2px 4px}
   .manaName{font-size:11px}
 }
 @media(max-width:990px){
-  [data-zone=mana] .compact{grid-template-columns:repeat(auto-fit,minmax(77px,1fr));grid-auto-rows:35px}
+  [data-zone=mana] .compact{grid-template-columns:repeat(auto-fit,minmax(77px,1fr))}
   .compact .tapped .manaCost{display:none}
 }
 [data-zone=shield] .cards:has(.piece:nth-child(6)){

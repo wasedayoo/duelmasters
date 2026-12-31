@@ -31,6 +31,8 @@ def exercise(page):
     assert zone('hand').locator('strong').count() == 5
     test_zone_controls(page)
     assert board() == initial
+    test_multicolor_mana(page)
+    assert board() == initial
     test_automatic_ex_life(page)
     assert board() == initial
     card("hand").drag_to(card("shield"))
@@ -109,6 +111,45 @@ def exercise(page):
     test_text_and_moves(page)
     test_import(page)
     assert not errors, errors
+
+
+def test_multicolor_mana(page):
+    mana = page.locator('[data-zone="mana"]')
+    untap = mana.get_by_role('button', name='全てアンタップ')
+    hand = page.locator('[data-zone="hand"] .card').first
+    assert untap.is_disabled()
+    original = page.evaluate("""() => historyLog.state.hand.slice(0,2).map(({cards},i)=>{
+        const info = metadata[cards[0].id];
+        const old = info.colors;
+        info.colors = i ? ['光','水','闇','火','自然'] : ['水','火'];
+        return old;
+    })""")
+    hand.drag_to(mana)
+    hand.drag_to(mana)
+    assert mana.locator('.tapped').count() == 2
+    assert mana.locator('.manaCount b').inner_text() == '0'
+    for mode in ['normal','compact']:
+        page.select_option('#manaMode', mode)
+        bands = mana.locator('.manaColors')
+        assert bands.first.is_visible() and bands.last.is_visible()
+        assert bands.first.locator('b').all_text_contents() == ['水','火']
+        assert bands.last.locator('b').all_text_contents() == ['光','水','闇','火','自然']
+        assert bands.last.evaluate("""el=>new Set([...el.children].map(b=>getComputedStyle(b).backgroundColor)).size""") == 5
+    mana.locator('.card').first.click()
+    page.get_by_role('button', name='裏返す', exact=True).click()
+    assert not mana.locator('.card').first.locator('.manaColors').count()
+    assert '水、火' not in mana.locator('.card').first.get_attribute('aria-label')
+    before = page.evaluate('historyLog.state')
+    untap.click()
+    assert untap.is_disabled() and mana.locator('.manaCount b').inner_text() == '2'
+    assert mana.locator('.manaName').first.inner_text() == '裏向き'
+    page.click('#undo')
+    assert page.evaluate('historyLog.state') == before
+    for _ in range(3):
+        page.click('#undo')
+    page.select_option('#manaMode', 'auto')
+    page.evaluate("""colors=>colors.forEach((v,i)=>metadata[historyLog.state.hand[i].cards[0].id].colors=v)""", original)
+    page.evaluate('render()')
 
 
 def test_automatic_ex_life(page):
@@ -392,7 +433,8 @@ def test_import(page):
             for i in range(40)
         ]}}
     }}
-    cards = [{"main_card_id": i, "name": "星" + str(i), "card_text": "効果の確認"}
+    cards = [{"main_card_id": i, "name": "星" + str(i), "card_text": "効果の確認",
+              "is_light": True, "is_nature": True}
              for i in (2, 1)]
     page.route("https://firestore.googleapis.com/**", lambda route: route.fulfill(json=deck))
     page.route("https://*.cloudfront.net/**", lambda route: route.fulfill(json=cards))
@@ -407,6 +449,9 @@ def test_import(page):
     assert page.inner_text("#deckName") == "テストデッキ"
     assert page.locator('[data-zone="hand"] .excerpt').all_text_contents() == ["効果の確認"] * 5
     assert not page.locator('[data-zone="deck"] .paper, [data-zone="shield"] .paper').count()
+    page.locator('[data-zone="hand"] .card').first.drag_to(page.locator('[data-zone="mana"]'))
+    assert page.locator('[data-zone="mana"] .tapped .manaColors b').all_text_contents() == ['光','自然']
+    page.click('#undo')
 
     # Saved decks: auto-saved history, switching back with edited text preserved, renaming, reload restore, and deletion.
     page.click("#savedDecks")

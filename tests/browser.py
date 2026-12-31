@@ -1,5 +1,6 @@
 """Run with Python and Playwright Chromium from the project directory."""
 from pathlib import Path
+import tempfile
 from playwright.sync_api import sync_playwright
 
 
@@ -25,6 +26,8 @@ def exercise(page):
     assert len(initial["deck"]) == 30
     assert len(initial["hand"]) == 5 and len(initial["shield"]) == 5
     assert zone('shield').locator('strong').count() == 0
+    assert zone('shield').locator('.cardBack').count() == 5
+    assert zone('deck').locator('.cardBack').count() == 1
     assert zone('hand').locator('strong').count() == 5
     card("hand").drag_to(card("shield"))
     button("表向きで置く")
@@ -73,12 +76,21 @@ def exercise(page):
     page.click("#redo")
     assert board() == dealt
     card("hand").drag_to(zone("mana"))
+    card("mana").dblclick()
+    assert board()["mana"][0]["tapped"]
+    card("mana").dblclick()
+    assert not board()["mana"][0]["tapped"]
     card("mana").click()
     button("タップ")
     card("mana").click()
     button("裏返す")
     assert board()["mana"][0]["tapped"] and board()["mana"][0]["cards"][0]["down"]
     card("hand").drag_to(zone("battle"))
+    card("battle").click()
+    card("battle").click()
+    assert board()["battle"][0]["tapped"]
+    card("battle").dblclick()
+    assert not board()["battle"][0]["tapped"]
     card("battle").click()
     button("封印する")
     assert board()["battle"][0]["cards"][0]["down"]
@@ -129,6 +141,34 @@ def test_images(page):
     page.wait_for_selector(".imageRow img")
     page.get_by_text("完了").click()
     assert page.locator('[data-zone="hand"] img').count() == 5
+    # Switching away and back (or reloading) restores saved images from IndexedDB; symbol filenames match in folder mode.
+    page.click("#custom")
+    page.fill("#names", "20× 支配の精霊ペルフェクト / ギャラクシー・チャージャー\n20× 「正義星帝」 <ライオネル.Star>")
+    page.get_by_text("このデッキで開始").click()
+    assert page.locator("main img").count() == 0
+    page.click("#images")
+    with tempfile.TemporaryDirectory() as folder:
+        root = Path(folder)
+        (root / "支配の精霊ペルフェクト_ギャラクシー・チャージャー.png").write_bytes(fixture)
+        (root / "「正義星帝」 _ライオネル.star_.png").write_bytes(fixture)
+        (root / ".DS_Store").write_bytes(b"ignore")
+        (root / "別デッキのカード.png").write_bytes(fixture)
+        page.set_input_files("#folder", folder)
+        page.wait_for_function("() => document.querySelectorAll('.imageRow img').length === 2")
+    assert not page.inner_text("#error")
+    assert "スキップ" in page.inner_text("#imageStatus")
+    page.get_by_text("完了").click()
+    assert page.locator('[data-zone="hand"] img').count() == 5
+    page.reload()
+    page.click("#custom")
+    page.fill("#names", "40× テスト")
+    page.get_by_text("このデッキで開始").click()
+    page.wait_for_function("() => document.querySelectorAll('[data-zone=\"hand\"] img').length === 5")
+    page.click("#images")
+    page.click("#clearSaved")
+    page.wait_for_function("() => !document.querySelectorAll('.imageRow img').length")
+    page.get_by_text("完了").click()
+    assert page.locator("main img").count() == 0
 
 
 def test_text_and_moves(page):
@@ -180,6 +220,43 @@ def test_text_and_moves(page):
     assert ids('deck')[-2:] == [temp[3], temp[1]]
     page.click('#undo')
     assert ids('temp') == temp
+    # Grave multi-selection and full-deck search + multi-selection.
+    card('temp', 0).drag_to(zone('grave'))
+    card('temp', 0).drag_to(zone('grave'))
+    grave_now = ids('grave')
+    assert len(grave_now) == 3
+    page.click('#browse')
+    page.locator('.list button').nth(0).click()
+    page.locator('.list button').nth(2).click()
+    assert page.locator('#quickDest').is_visible()
+    page.locator('#quickDest').get_by_role('button', name='手札', exact=True).click()
+    assert ids('hand')[-2:] == [grave_now[2], grave_now[0]]
+    assert ids('grave') == [grave_now[1]]
+    page.click('#undo')
+    assert ids('grave') == grave_now
+
+    deck_before = ids('deck')
+    page.click('#browseDeck')
+    assert page.locator('.list button').count() == len(deck_before)
+    assert '裏向き' not in page.inner_text('.list')
+    page.check('#shuffleAfter')
+    page.locator('.list button').nth(10).click()
+    page.locator('.list button').nth(3).click()
+    zone('mana').click()
+    assert ids('mana')[-2:] == [deck_before[10], deck_before[3]]
+    assert len(ids('deck')) == len(deck_before) - 2
+    page.click('#undo')
+    assert ids('deck') == deck_before
+
+    page.click('#browseDeck')
+    page.locator('.list button').nth(7).click()
+    page.locator('#quickDest').get_by_role('button', name='山札の上下', exact=True).click()
+    page.get_by_text('シャッフルして一番上', exact=True).click()
+    assert ids('deck')[0] == deck_before[7]
+    page.click('#undo')
+    assert ids('deck') == deck_before
+    temp = ids('temp')
+
     page.click('#loadUrl')
     page.fill('#recipe', 'https://example.com/')
     page.get_by_text('読み込む', exact=True).click()
@@ -214,6 +291,59 @@ def test_import(page):
     assert page.inner_text("#deckName") == "テストデッキ"
     assert page.locator('[data-zone="hand"] .excerpt').all_text_contents() == ["効果の確認"] * 5
     assert not page.locator('[data-zone="deck"] .paper, [data-zone="shield"] .paper').count()
+
+    # Saved decks: auto-saved history, switching back with edited text preserved, renaming, reload restore, and deletion.
+    page.click("#savedDecks")
+    assert page.locator(".deckRow").count() >= 2
+    page.fill("#deckFilter", "サンプル")
+    assert page.locator(".deckRow").count() == 1
+    page.locator(".deckRow").first.get_by_role("button", name="使う", exact=True).click()
+    assert page.locator('[data-zone="hand"] .excerpt').first.text_content() == "<b>変更</b>\nテスト"
+    page.click("#savedDecks")
+    page.locator(".deckRow.current").get_by_role("button", name="名前変更", exact=True).click()
+    page.fill(".renameInput", "お気に入り調整版")
+    page.locator(".deckRow.current").get_by_role("button", name="保存", exact=True).click()
+    assert page.inner_text("#deckName") == "お気に入り調整版"
+    page.get_by_role("button", name="閉じる", exact=True).last.click()
+    page.reload()
+    assert page.inner_text("#deckName") == "お気に入り調整版"
+    assert page.locator('[data-zone="hand"] .excerpt').first.text_content() == "<b>変更</b>\nテスト"
+    page.click("#savedDecks")
+    before_count = page.locator(".deckRow").count()
+    page.locator(".deckRow.current").get_by_role("button", name="削除", exact=True).click()
+    assert page.locator(".deckRow").count() == before_count - 1
+    page.get_by_role("button", name="閉じる", exact=True).last.click()
+
+    # Advance format E2E: Zeron 4 rites -> Bantan + double-tap, GR summon + rule return to bottom of GR, Hyperspatial flip.
+    page.click("#custom")
+    page.fill("#manualTitle", "零龍GRテスト")
+    page.fill("#names", "40× 闇のカード")
+    page.locator("#advanceBox summary").click()
+    page.check("#useZeron")
+    page.fill("#grNames", "12× ゴルドンゴルドー")
+    page.fill("#spatialNames", "2× 勝利のプリンプリン/唯我独尊ガイアール・オレドラゴン")
+    page.get_by_text("このデッキで開始").click()
+    assert not page.locator('[data-zone="gr"]').is_hidden()
+    assert not page.locator('[data-zone="spatial"]').is_hidden()
+    assert page.locator(".zeronBox").count() == 1
+    for rite in ("hand", "grave", "destroy", "revive"):
+        page.click(f'[data-rite="{rite}"]')
+    assert page.locator('[data-boss-card="zeron"]').count() == 1
+    page.locator('[data-boss-card="zeron"]').dblclick()
+    assert page.evaluate("() => historyLog.state.zeron.tapped") is True
+    page.locator('[data-boss-card="zeron"]').dblclick()
+    assert page.evaluate("() => historyLog.state.zeron.tapped") is False
+    page.click("#grSummon")
+    assert page.evaluate("() => historyLog.state.gr.length") == 11
+    assert page.evaluate("() => historyLog.state.battle.length") == 1
+    page.locator('[data-zone="battle"] .piece[data-index="0"] .card').drag_to(page.locator('[data-zone="grave"]'))
+    assert page.evaluate("() => historyLog.state.battle.length") == 0
+    assert page.evaluate("() => historyLog.state.grave.length") == 0
+    assert page.evaluate("() => historyLog.state.gr.length") == 12
+    page.reload()
+    assert page.inner_text("#deckName") == "零龍GRテスト"
+    assert page.locator(".zeronBox").count() == 1
+    assert page.evaluate("() => historyLog.state.gr.length") == 12
 
 
 if __name__ == "__main__":

@@ -1,1 +1,8 @@
 .env
+cards/
+card-images/
+images/
+*.png
+*.jpg
+*.jpeg
+*.webp

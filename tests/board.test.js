@@ -120,3 +120,89 @@ test('a face-down seal remains when only the creature moves',()=>{
   assert.equal(log.state.battle[0].cards.length,1);
   assert.equal(log.state.battle[0].cards[0].down,true);
 });
+
+test('grave and deck allow multi-selecting arbitrary cards in chosen order and atomic undo',()=>{
+  const {log,move}=start();
+  move('deck','grave',{count:4});
+  const graveIds=log.state.grave.map(p=>p.cards[0].id);
+  const beforeGrave=structuredClone(log.state);
+  move('grave','hand',{index:2,indices:[2,0]});
+  assert.deepEqual(log.state.hand.slice(-2).map(p=>p.cards[0].id),[graveIds[2],graveIds[0]]);
+  assert.equal(log.state.grave.length,2);
+  log.undo();
+  assert.deepEqual(log.state,beforeGrave);
+
+  const beforeDeck=structuredClone(log.state);
+  const picked=[log.state.deck[10].cards[0].id,log.state.deck[3].cards[0].id];
+  move('deck','mana',{index:10,indices:[10,3],shuffleDeck:true});
+  assert.deepEqual(log.state.mana.map(p=>p.cards[0].id),picked);
+  assert.ok(log.state.mana.every(p=>!p.cards[0].down));
+  assert.equal(log.state.deck.length,24);
+  log.undo();
+  assert.deepEqual(log.state,beforeDeck);
+
+  const spellId=log.state.deck[15].cards[0].id;
+  move('deck','deck',{index:15,indices:[15],position:'shuffleTop'});
+  assert.equal(log.state.deck[0].cards[0].id,spellId);
+  assert.equal(log.state.deck[0].cards[0].down,true);
+  assert.equal(log.state.deck.length,26);
+  validate(log.state);
+  log.undo();
+  assert.deepEqual(log.state,beforeDeck);
+});
+
+test('advance format supports GR summon + rule return, Zeron 4 rites -> Bantan, Hyperspatial flip, and Dorumagedon',()=>{
+  const log=new History({main:40,gr:12,spatial:4,zeron:true,dorumagedon:true});
+  validate(log.state);
+  assert.equal(log.state.deck.length,26);
+  assert.equal(log.state.gr.length,12);
+  assert.ok(log.state.gr.every(p=>p.cards[0].down && p.cards[0].kind==='gr'));
+  assert.equal(log.state.spatial.length,4);
+  assert.ok(log.state.spatial.every(p=>!p.cards[0].down && p.cards[0].kind==='spatial'));
+  assert.equal(log.state.dorumagedon.seals.length,4);
+
+  // GR summon top card, attach a main-deck aura onto it, then destroy the stack -> aura to grave, GR to bottom of GR face-down.
+  const topGrId=log.state.gr[0].cards[0].id;
+  const auraId=log.state.hand[0].cards[0].id;
+  log.run({type:'move',from:'gr',index:0,to:'battle'});
+  assert.equal(log.state.battle[0].cards[0].id,topGrId);
+  assert.equal(log.state.battle[0].cards[0].down,false);
+  log.run({type:'move',from:'hand',index:0,to:'battle',target:0,bottom:false});
+  assert.deepEqual(log.state.battle[0].cards.map(c=>c.id),[auraId,topGrId]);
+  log.run({type:'move',from:'battle',index:0,to:'grave'});
+  assert.equal(log.state.battle.length,0);
+  assert.equal(log.state.grave.at(-1).cards[0].id,auraId);
+  assert.equal(log.state.gr.length,12);
+  assert.equal(log.state.gr.at(-1).cards[0].id,topGrId);
+  assert.equal(log.state.gr.at(-1).cards[0].down,true);
+
+  // Zeron: link all 4 rites -> Bantan -> tap -> undo.
+  for(const rite of ['hand','grave','destroy']) {
+    log.run({type:'zeronRite',rite});
+    assert.equal(log.state.zeron.bantan,false);
+  }
+  log.run({type:'zeronRite',rite:'revive'});
+  assert.equal(log.state.zeron.bantan,true);
+  log.run({type:'zeronTap'});
+  assert.equal(log.state.zeron.tapped,true);
+  log.undo();
+  log.undo();
+  assert.equal(log.state.zeron.bantan,false);
+
+  // Hyperspatial: move to battle, cycle side, leave battle -> returns to spatial side 0.
+  const spId=log.state.spatial[0].cards[0].id;
+  log.run({type:'move',from:'spatial',index:0,to:'battle'});
+  log.run({type:'cycleSide',from:'battle',index:0,maxSides:3});
+  assert.equal(log.state.battle[0].cards[0].side,1);
+  log.run({type:'move',from:'battle',index:0,to:'hand'});
+  assert.equal(log.state.spatial.at(-1).cards[0].id,spId);
+  assert.equal(log.state.spatial.at(-1).cards[0].side,0);
+
+  // Dorumagedon: unseal 4 times -> forbidden explosion -> tap.
+  for(let i=0;i<4;i++) log.run({type:'dorumagedonUnseal'});
+  assert.equal(log.state.dorumagedon.exploded,true);
+  assert.equal(log.state.grave.length,5);
+  log.run({type:'dorumagedonTap'});
+  assert.equal(log.state.dorumagedon.tapped,true);
+  validate(log.state);
+});

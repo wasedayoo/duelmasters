@@ -279,7 +279,7 @@ function startDeck(title,cards,opts={}) {
   }
   updateSavedDeckButton();
   $('#deckName').textContent=displayTitle;
-  historyLog=new Table.History({
+  historyLog=createHistory({
     main: mainDeckCards.length,
     gr: grDeckCards.length,
     spatial: spatialDeckCards.length,

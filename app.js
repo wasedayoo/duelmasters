@@ -69,7 +69,9 @@ let names = sample;
 // Local object URLs are shared by all copies of the same card, outside board history.
 const images = new Map();
 const codeImages = new Map();
-let historyLog = new Table.History();
+// Look up the current text on entry so edits and restored decks work alike.
+const createHistory = cfg => new Table.History(cfg, id => metadata[id]?.text);
+let historyLog = createHistory();
 let selected = null;
 let dragging = null;
 let lastTap = null;
@@ -383,8 +385,9 @@ function choose(s,message='') {
     act('拡大',()=>openPanel(displayNameOf(visible,true),'<div class="preview">'+art(visible,true)+'</div>'));
   }
   if(from==='battle' || from==='shield') {
-    const [link]=pileLinks(from,{cards:[shownCard]});
-    act(link?'EX '+link.number+' 設定':'EXライフ',()=>extraLifePanel(from,shownCard,link));
+    const links=pileLinks(from,{cards:[shownCard]});
+    const numbers=links.map(l=>l.number).join('・');
+    act(numbers?'EX '+numbers+' 設定':'EXライフ',()=>extraLifePanel(from,shownCard,links));
   }
   if(multi) act('束を展開',()=>browse(from,index));
   if(from==='battle'||from==='mana') act(group.tapped?'アンタップ':'タップ',()=>run({...s,type:'tap'}));
@@ -425,7 +428,12 @@ $('#close').onclick=()=>{
 function run(action, message='') {
   lastTap=null;
   try {
+    const previous=historyLog.state.extraLife;
     historyLog.run(action);
+    if(action.type==='move' && action.to==='battle' && action.from!=='battle'){
+      const added=historyLog.state.extraLife.filter(link=>!previous.some(old=>old.shieldId===link.shieldId));
+      if(added.length) message=[message,'EXライフ　シールドを'+added.length+'枚追加しました'].filter(Boolean).join('　');
+    }
     popup.close();
     render(message);
   } catch (err) {
@@ -531,8 +539,8 @@ function browse(from,index) {
     };
     btn.ondragend=()=>{dragging=null;clearOver();popup.classList.remove('drag-away')};
     if(c) btn.innerHTML='<span class="mini">'+art(c)+'</span>';
-    const [link]=c?pileLinks(from,{cards:[c]}):[];
-    btn.append((link?'EX '+link.number+'　':'')+text);
+    const numbers=c?pileLinks(from,{cards:[c]}).map(l=>l.number).join('・'):'';
+    btn.append((numbers?'EX '+numbers+'　':'')+text);
     $('.list').append(btn);
   }
   option({from,index},'束全体を選択');
@@ -590,36 +598,39 @@ function move(source,to,target) {
       ['一番上に置く',()=>commit({bottom:false}),true],['一番下に置く',()=>commit({bottom:true})]]);
   } else commit({});
 }
-function extraLifePanel(from,card,link) {
+function extraLifePanel(from,card,links) {
   const state=historyLog.state;
   const isShield=from==='shield';
   const other=isShield?'battle':'shield';
   const buttons=[];
-  if(link) {
-    buttons.push(['目印を外す',()=>run({type:'clearExtraLife',shieldId:link.shieldId})]);
+  if(links.length) {
+    for(const link of links){
+      const title=links.length===1?'目印を外す':'EX '+link.number+' を外す';
+      buttons.push([title,()=>run({type:'clearExtraLife',shieldId:link.shieldId})]);
+    }
   } else if(isShield) {
     buttons.push(['目印だけ付ける',()=>run({type:'extraLife',shieldId:card.id}),true]);
   } else if(state.deck.length) {
     buttons.push(['山札の上から1枚追加',()=>run({type:'extraLife',battleId:card.id,fromDeck:true}),true]);
   }
   const instruction=isShield?'対応するバトルゾーンのカードを選びます。':
-    link?'対応中のシールドです。':'山札から追加するか、既存のシールドを選びます。';
-  openPanel('EXライフ'+(link?' '+link.number:''),`
+    links.length?'対応中のシールドです。':'山札から追加するか、既存のシールドを選びます。';
+  openPanel('EXライフ'+(links.length?' '+links.map(l=>l.number).join('・'):''),`
     <p>${instruction} どちらかがゾーンを離れると目印が外れます。</p>
     <div class="lifeOptions"></div>`,buttons);
   const options=$('.lifeOptions');
-  if(!link && buttons.length) options.before($('#content .actions'));
+  if(!links.length && buttons.length) options.before($('#content .actions'));
   state[other].forEach((group,index)=>{
     group.cards.forEach((target,part)=>{
-      const [assigned]=pileLinks(other,{cards:[target]});
-      const same=assigned && assigned===link;
-      if(!isShield && link && !same) return;
+      const assignments=pileLinks(other,{cards:[target]});
+      const same=assignments.some(l=>links.includes(l));
+      if(!isShield && links.length && !same) return;
       const position=(isShield?'バトル ':'シールド ')+(index+1)+
         (group.cards.length>1?'（上から'+(part+1)+'枚目）':'');
-      const text=position+'　'+label(target)+(assigned?'　EX '+assigned.number:'');
+      const text=position+'　'+label(target)+(assignments.length?'　EX '+assignments.map(l=>l.number).join('・'):'');
       const btn=makeButton(text,()=>run({type:'extraLife',
         shieldId:isShield?card.id:target.id, battleId:isShield?target.id:card.id}));
-      btn.disabled=!!assigned && (isShield || assigned.battleId!=null);
+      btn.disabled=assignments.some(l=>isShield || l.battleId!=null);
       if(same) btn.classList.add('linked');
       options.append(btn);
     });
@@ -1115,7 +1126,7 @@ $('#images').onclick=()=>{
 $('#help').onclick=()=>openPanel('操作方法',`
   <p><b>マナ</b>　1列に収まらないときは一覧に切り替わります。点線と金色の矢印はタップ中です。左のメニューで表示を固定できます。</p>
   <p><b>山札の上から移動</b>　1〜5枚のボタンでどこでもないゾーンに直接移動します。枚数入力と移動先の指定もできます。</p>
-  <p><b>EXライフ</b>　バトルゾーンかシールドでカードを選んで「EXライフ」を押します。対応する2枚に同じ番号が付き、シールド単体に目印を付けることもできます。</p>
+  <p><b>EXライフ</b>　登場時に山札の上から通常は1枚、エクストラEXライフは2枚まで、裏向きでシールドに追加します。対応する番号がクリーチャーにも付きます。手動で目印を設定・解除することもできます。</p>
   <p><b>移動・タップ</b>　カードをドラッグするか、カードと移動先を順にクリックします。バトルゾーンとマナゾーンのカード（および卍誕後の零龍など）は2連打でもタップ・アンタップできます。</p>
   <p><b>アドバンス（零龍・超GR・超次元）</b>　零龍は4つの「儀」をクリックしてリンクすると零龍卍誕します。超GRゾーンの「GR召喚」で上から1枚をバトルゾーンに出せ、場を離れたGR・超次元カードはルール通り元の外部ゾーンへ戻ります。</p>
   <p><b>並べ替え</b>　手札やどこでもないゾーンでは、移したい位置のカードにドラッグします。「複数選択」ではクリックした順にまとめて移動できます。</p>

@@ -103,7 +103,20 @@ const Table = (() => {
     return groups.some(p => p.cards.some(c => c.id === id));
   }
 
-  function setExtraLife(state, action) {
+  function extraLifeCount(text) {
+    // Only a keyword at the start of an ability counts. Other effects can
+    // mention EX life shields without granting the ability to this card.
+    const abilities = String(text ?? '').normalize('NFKC').split(/[\n\r■◆●•]/);
+    let count = 0;
+    for (const line of abilities) {
+      const match = line.trim().match(/^(?:・\s*)?(エクストラ\s*)?EX\s*ライフ(?=$|\s|[(:])/i);
+      if (match?.[1]) return 2;
+      if (match) count = 1;
+    }
+    return count;
+  }
+
+  function setExtraLife(state, action, limit = 1) {
     const links = state.extraLife;
     const battleId = action.battleId ?? null;
     let shieldId = action.shieldId;
@@ -118,7 +131,7 @@ const Table = (() => {
     }
     if (!contains(state.shield, shieldId)) throw Error('シールドを選んでください');
     const existing = links.find(link => link.shieldId === shieldId);
-    if (battleId !== null && links.some(link => link !== existing && link.battleId === battleId))
+    if (battleId !== null && links.filter(link => link !== existing && link.battleId === battleId).length >= limit)
       throw Error('このカードにはすでにEXライフがあります');
     if (existing) {
       existing.battleId = battleId;
@@ -129,7 +142,7 @@ const Table = (() => {
     }
   }
 
-  function apply(state, action, cfg) {
+  function apply(state, action, cfg, cardText) {
     const {type, from, index, part, count = 1, to, target, bottom, position, down} = action;
     if (type === 'deal') return deal(cfg);
     const next = structuredClone(state);
@@ -287,6 +300,18 @@ const Table = (() => {
         } else {
           dst.push(...normalCards.map(single));
         }
+        // All selected cards have already left their source. Only the new
+        // face-up tops of battle piles enter play, never seals or cards below.
+        if (to === 'battle' && from !== 'battle') {
+          for (const card of normalCards) {
+            if (!next.deck.length) break;
+            if (card.down || !dst.some(p => p.cards[0] === card)) continue;
+            const count = extraLifeCount(cardText(card.id));
+            for (let i = 0; i < count && next.deck.length; i++) {
+              setExtraLife(next, {battleId: card.id, fromDeck: true}, count);
+            }
+          }
+        }
       }
     } else throw Error('この操作はできません');
     if (type === 'move' && (from === 'shield' || from === 'battle')) {
@@ -299,14 +324,15 @@ const Table = (() => {
   }
 
   class History {
-    constructor(cfg = {}) {
+    constructor(cfg = {}, cardText = () => '') {
+      this.cardText = cardText;
       this.config = normalizeConfig(cfg);
       this.state = deal(this.config);
       this.past = [];
       this.future = [];
     }
     run(action) {
-      const next = apply(this.state, action, this.config);
+      const next = apply(this.state, action, this.config, this.cardText);
       this.past.push(this.state);
       this.state = next;
       this.future.length = 0;
@@ -322,7 +348,7 @@ const Table = (() => {
       this.state = this.future.pop();
     }
   }
-  return {History, zones, stackable, zeronRites, validate};
+  return {History, zones, stackable, zeronRites, validate, extraLifeCount};
 })();
 
 if (typeof module !== 'undefined') module.exports = Table;

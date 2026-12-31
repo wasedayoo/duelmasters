@@ -1,6 +1,78 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const {History, validate} = require('../board.js');
+const {History, validate, extraLifeCount} = require('../board.js');
+
+test('recognizes EX keywords without triggering from mentions or reminder text',()=>{
+  assert.equal(extraLifeCount('■別の能力\n■ ＥＸライフ（説明）'),1);
+  assert.equal(extraLifeCount('■エクストラＥＸライフ（説明）\n■「EXライフ」への言及'),2);
+  assert.equal(extraLifeCount('エクストラ EX ライフ'),2);
+  assert.equal(extraLifeCount('EXライフ'),1);
+  for(const value of [null, '', '■「EXライフ」を持つカードを選ぶ', '■EXライフシールドを選ぶ', '■他の効果でEXライフを得る'])
+    assert.equal(extraLifeCount(value),0);
+});
+
+test('entering battle and creating EX shields are one undoable action',()=>{
+  for(const count of [1,2]){
+    const log=new History({},()=>count===2?'■エクストラEXライフ':'■EXライフ');
+    const original=structuredClone(log.state);
+    const battleId=original.hand[0].cards[0].id;
+    log.run({type:'move',from:'hand',index:0,to:'battle'});
+    const after=structuredClone(log.state);
+    assert.deepEqual(after.deck,original.deck.slice(count));
+    assert.deepEqual(after.shield,[...original.shield,...original.deck.slice(0,count)]);
+    assert.deepEqual(after.extraLife,original.deck.slice(0,count).map((p,i)=>({
+      number:i+1,shieldId:p.cards[0].id,battleId
+    })));
+    log.undo();
+    assert.deepEqual(log.state,original);
+    log.redo();
+    assert.deepEqual(log.state,after);
+    log.run({type:'move',from:'shield',index:5,to:'grave'});
+    assert.deepEqual(log.state.extraLife,after.extraLife.slice(1));
+    log.run({type:'move',from:'battle',index:0,to:'hand'});
+    assert.deepEqual(log.state.extraLife,[]);
+    validate(log.state);
+  }
+});
+
+test('EX uses only available cards, never cancels the creature move',()=>{
+  for(const remaining of [0,1]){
+    const log=new History({},()=> 'エクストラEXライフ');
+    log.run({type:'move',from:'deck',index:0,count:30-remaining,to:'grave'});
+    log.run({type:'move',from:'hand',index:0,to:'battle'});
+    assert.equal(log.state.battle.length,1);
+    assert.equal(log.state.extraLife.length,remaining);
+    assert.equal(log.state.shield.length,5+remaining);
+    assert.equal(log.state.deck.length,0);
+    validate(log.state);
+  }
+});
+
+test('moving multiple cards from deck consumes the following cards in order',()=>{
+  const texts=new Map();
+  const log=new History({},id=>texts.get(id));
+  const ids=log.state.deck.map(p=>p.cards[0].id);
+  texts.set(ids[0], 'EXライフ');
+  texts.set(ids[1], 'エクストラEXライフ');
+  log.run({type:'move',from:'deck',index:0,count:2,to:'battle'});
+  assert.deepEqual(log.state.extraLife.map(l=>l.shieldId),ids.slice(2,5));
+  assert.deepEqual(log.state.extraLife.map(l=>l.battleId),[ids[0],ids[1],ids[1]]);
+  assert.equal(log.state.deck[0].cards[0].id,ids[5]);
+});
+
+test('seals, placing underneath and regrouping within battle do not trigger EX',()=>{
+  const log=new History({},()=> 'EXライフ');
+  const enter={type:'move',from:'hand',index:0,to:'battle'};
+  log.run(enter);
+  log.run({...enter,target:0,bottom:true});
+  log.run({...enter,from:'deck',target:0,down:true});
+  log.run({...enter,from:'battle',part:2});
+  assert.equal(log.state.deck.length,28);
+  assert.equal(log.state.extraLife.length,1);
+  log.run({...enter,target:0});
+  assert.equal(log.state.extraLife.length,2);
+  validate(log.state);
+});
 
 test('EX life pairs the hidden top card with a battle card and restores exact history',()=>{
   const {log,move}=start();

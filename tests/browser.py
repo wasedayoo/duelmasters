@@ -31,6 +31,8 @@ def exercise(page):
     assert zone('hand').locator('strong').count() == 5
     test_zone_controls(page)
     assert board() == initial
+    test_automatic_ex_life(page)
+    assert board() == initial
     card("hand").drag_to(card("shield"))
     button("表向きで置く")
     card("hand").click()
@@ -107,6 +109,42 @@ def exercise(page):
     test_text_and_moves(page)
     test_import(page)
     assert not errors, errors
+
+
+def test_automatic_ex_life(page):
+    def first(zone):
+        return page.locator(f'[data-zone="{zone}"] .card').first
+
+    def board():
+        return page.evaluate('historyLog.state')
+
+    before = board()
+    hand_id = before['hand'][0]['cards'][0]['id']
+    saved = page.evaluate("id=>metadata[id].text", hand_id)
+    for count, text in [(1, '■ＥＸライフ（説明）'), (2, '■エクストラEXライフ')]:
+        page.evaluate("([id,text])=>metadata[id].text=text", [hand_id, text])
+        first('hand').drag_to(page.locator('[data-zone="battle"]'))
+        after = board()
+        assert after['deck'] == before['deck'][count:]
+        assert after['shield'][5:] == before['deck'][:count]
+        assert page.locator('[data-zone="shield"] [data-life]').count() == count
+        assert not page.locator('[data-zone="shield"] [data-life] .paper').count()
+        if count == 2:
+            assert page.locator('[data-zone="battle"] .lifeBadge').inner_text() == 'EX 1・2'
+            first('battle').hover()
+            assert page.locator('.lifeMatch').count() == 3
+            first('battle').click()
+            page.get_by_text('EX 1・2 設定', exact=True).click()
+            assert page.locator('.lifeOptions .linked').count() == 2
+            page.get_by_text('EX 1 を外す', exact=True).click()
+            assert board()['extraLife'] == after['extraLife'][1:]
+            page.click('#undo')
+        page.click('#undo')
+        assert board() == before
+        page.click('#redo')
+        assert board() == after
+        page.click('#undo')
+    page.evaluate("([id,text])=>metadata[id].text=text", [hand_id, saved])
 
 
 def test_zone_controls(page):

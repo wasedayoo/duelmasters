@@ -6,6 +6,7 @@ const paths = {
   battle:'M3 3h4l13 14-3 3L3 7zM16 21l5-5M4 17l4-4m5-5 4-5h4v4l-5 4M3 16l5 5m-3-2-2 2m16-2 2 2',
   shield:'M12 2 3 6v5q0 7 9 11 9-4 9-11V6z',
   mana:'M13 2 4 14h7l-1 8 10-13h-8z',
+  tapped:'M4 13V7a4 4 0 0 1 4-4h7a4 4 0 0 1 4 4v3m-4-3 4 4 4-4M5 15h14v6H5z',
   hand:'M3 18 1 6l4-1m2 14L6 4h5m1 15 3-15 8 2-3 15z',
   deck:'m2 7 10-5 10 5-10 5zM2 12l10 5 10-5M2 17l10 5 10-5',
   grave:'M5 20V9a7 7 0 0 1 14 0v11M2 21h20M9 10h6m-5 4h4',
@@ -183,11 +184,43 @@ function renderBosses(state) {
   }
   return html;
 }
+let manaMode='auto';
+function fitMana() {
+  const row=$('[data-zone="mana"] .cards');
+  if(!row) return;
+  const top=row.scrollTop;
+  row.classList.remove('compact');
+  if(row.querySelector('.piece') && (manaMode==='compact' ||
+    (manaMode==='auto' && row.scrollWidth>row.clientWidth))) {
+    row.classList.add('compact');
+    row.scrollTop=top;
+  }
+}
+window.addEventListener('resize',fitMana);
+
+function manaSummary(c,tapped) {
+  const info=c.down?null:metadata[c.id];
+  const cost=info?.cost!=='' && info?.cost!=null?String(info.cost):'–';
+  const swatch=info?tint(info):'#8aa6cc';
+  return `<span class="manaSummary" style="--ink:${swatch}" aria-hidden="true">
+    <span class="manaCost">${c.down?'?':escapeText(cost)}</span>
+    <span class="manaName">${escapeText(label(c))}</span>
+    <span class="manaState">${tapped?icon('tapped'):''}</span></span>`;
+}
+function pileLinks(zone,pile) {
+  if(zone!=='shield' && zone!=='battle') return [];
+  const key=zone==='shield'?'shieldId':'battleId';
+  return historyLog.state.extraLife.filter(link=>pile.cards.some(c=>c.id===link[key]));
+}
 function piece(z,p,i) {
   const many = p.cards.length > 1;
   const stacked = many || (z==='deck' || z==='gr') && historyLog.state[z].length>1;
-  return `<div data-index="${i}" class="piece${p.tapped?' tapped':''}${stacked?' stacked':''}">
-  <button class="card" draggable="true" aria-label="${titles[z]} ${i+1}・${escapeText(label(p.cards[0]))}${many?'・束全体':''}">${art(p.cards[0])}</button>
+  const numbers=pileLinks(z,p).map(l=>l.number);
+  const mark=numbers.length?`<span class="lifeBadge">${icon('shield')}EX ${numbers.join('・')}</span>`:'';
+  const stateText=z==='mana' || z==='battle' ? (p.tapped?'・タップ中':'・アンタップ'):'';
+  const lifeText=numbers.length?'・EXライフ '+numbers.join('、'):'';
+  return `<div data-index="${i}" ${numbers.length?'data-life="'+numbers.join(' ')+'"':''} class="piece${p.tapped?' tapped':''}${stacked?' stacked':''}">
+  <button class="card" draggable="true" aria-label="${titles[z]} ${i+1}・${escapeText(label(p.cards[0]))}${many?'・束全体':''}${stateText}${lifeText}">${art(p.cards[0])}${z==='mana'?manaSummary(p.cards[0],p.tapped):''}</button>${mark}
   ${many?`<button class="badge" title="束を展開" aria-label="束を展開">${icon('deck')}${p.cards.length}</button>`:''}</div>`;
 }
 function render(message='') {
@@ -225,8 +258,24 @@ function render(message='') {
       <button id="shuffleGr" ${total>1?'':'disabled'}>シャッフル</button></div>`;
     if (z==='spatial') actions = `<div class="actions"><button id="browseSpatial" ${total?'':'disabled'}>一覧を見る</button></div>`;
     const multi=z==='temp' && total>1?'<button id="multi">複数選択</button>':'';
-    zone.innerHTML = `<h2>${icon(z)}${titles[z]} <span class="counter">${count}</span>${multi}</h2>
+    const mana=z==='mana'?`<span class="manaCount">未タップ <b>${groups.filter(p=>!p.tapped).length}</b> / ${total}</span>
+      <select id="manaMode" aria-label="マナの表示方法">
+        <option value="auto">自動切替</option><option value="compact">一覧表示</option><option value="normal">カード表示</option>
+      </select>`:'';
+    const oldRow=zone.querySelector('.cards');
+    const scrollTop=oldRow?.scrollTop||0, scrollLeft=oldRow?.scrollLeft||0;
+    zone.innerHTML = `<h2>${icon(z)}${titles[z]} ${mana||'<span class="counter">'+count+'</span>'}${multi}</h2>
       <div class="cards">${cards||`<div class="empty">${icon(z)}${empty[z]}</div>`}</div>${actions}`;
+    if(z==='shield') zone.style.setProperty('--shield-count',groups.length);
+    if(z==='mana') {
+      const mode=$('#manaMode');
+      mode.value=manaMode;
+      mode.onchange=()=>{ manaMode=mode.value; fitMana(); };
+      fitMana();
+      const row=zone.querySelector('.cards');
+      row.scrollTop=scrollTop;
+      row.scrollLeft=scrollLeft;
+    }
   }
   $('#undo').disabled = !historyLog.past.length;
   $('#redo').disabled = !historyLog.future.length;
@@ -332,6 +381,10 @@ function choose(s,message='') {
   const hasFaceImg = images.has(names[visible.id]) || (visible.side && info?.codes?.[visible.side] && codeImages.has(info.codes[visible.side]));
   if(!visible.down && hasFaceImg) {
     act('拡大',()=>openPanel(displayNameOf(visible,true),'<div class="preview">'+art(visible,true)+'</div>'));
+  }
+  if(from==='battle' || from==='shield') {
+    const [link]=pileLinks(from,{cards:[shownCard]});
+    act(link?'EX '+link.number+' 設定':'EXライフ',()=>extraLifePanel(from,shownCard,link));
   }
   if(multi) act('束を展開',()=>browse(from,index));
   if(from==='battle'||from==='mana') act(group.tapped?'アンタップ':'タップ',()=>run({...s,type:'tap'}));
@@ -478,7 +531,8 @@ function browse(from,index) {
     };
     btn.ondragend=()=>{dragging=null;clearOver();popup.classList.remove('drag-away')};
     if(c) btn.innerHTML='<span class="mini">'+art(c)+'</span>';
-    btn.append(text);
+    const [link]=c?pileLinks(from,{cards:[c]}):[];
+    btn.append((link?'EX '+link.number+'　':'')+text);
     $('.list').append(btn);
   }
   option({from,index},'束全体を選択');
@@ -536,17 +590,66 @@ function move(source,to,target) {
       ['一番上に置く',()=>commit({bottom:false}),true],['一番下に置く',()=>commit({bottom:true})]]);
   } else commit({});
 }
+function extraLifePanel(from,card,link) {
+  const state=historyLog.state;
+  const isShield=from==='shield';
+  const other=isShield?'battle':'shield';
+  const buttons=[];
+  if(link) {
+    buttons.push(['目印を外す',()=>run({type:'clearExtraLife',shieldId:link.shieldId})]);
+  } else if(isShield) {
+    buttons.push(['目印だけ付ける',()=>run({type:'extraLife',shieldId:card.id}),true]);
+  } else if(state.deck.length) {
+    buttons.push(['山札の上から1枚追加',()=>run({type:'extraLife',battleId:card.id,fromDeck:true}),true]);
+  }
+  const instruction=isShield?'対応するバトルゾーンのカードを選びます。':
+    link?'対応中のシールドです。':'山札から追加するか、既存のシールドを選びます。';
+  openPanel('EXライフ'+(link?' '+link.number:''),`
+    <p>${instruction} どちらかがゾーンを離れると目印が外れます。</p>
+    <div class="lifeOptions"></div>`,buttons);
+  const options=$('.lifeOptions');
+  if(!link && buttons.length) options.before($('#content .actions'));
+  state[other].forEach((group,index)=>{
+    group.cards.forEach((target,part)=>{
+      const [assigned]=pileLinks(other,{cards:[target]});
+      const same=assigned && assigned===link;
+      if(!isShield && link && !same) return;
+      const position=(isShield?'バトル ':'シールド ')+(index+1)+
+        (group.cards.length>1?'（上から'+(part+1)+'枚目）':'');
+      const text=position+'　'+label(target)+(assigned?'　EX '+assigned.number:'');
+      const btn=makeButton(text,()=>run({type:'extraLife',
+        shieldId:isShield?card.id:target.id, battleId:isShield?target.id:card.id}));
+      btn.disabled=!!assigned && (isShield || assigned.battleId!=null);
+      if(same) btn.classList.add('linked');
+      options.append(btn);
+    });
+  });
+  if(!options.children.length) options.textContent=titles[other]+'にカードがありません。';
+  if(!buttons.length && !state.deck.length && !isShield) $('#error').textContent='山札が空のため、新しいシールドは追加できません。';
+}
 function take() {
   const n=historyLog.state.deck.length;
   const options=['temp','hand','mana','grave','shield','battle'].map(z=>'<option value="'+z+'">'+titles[z]+'</option>').join('');
-  openPanel('山札の上から移動',`<div class="row"><label>枚数（残り${n}枚）<input id="amount" type="number" min="1" max="${n}" value="1"></label>
+  openPanel('山札の上から移動',`
+    <div class="quickTitle">どこでもないゾーンへ <small>残り ${n} 枚</small></div>
+    <div id="quickTake"></div>
+    <div class="row manualTake"><label>枚数を入力<input id="amount" type="number" min="1" max="${n}" value="1"></label>
     <button id="all">すべて</button></div><label>移動先<select id="destination">${options}</select></label>`,
     [['移動する',()=>{
       const count=$('#amount').valueAsNumber;
       if(!Number.isInteger(count)||count<1||count>n) return $('#error').textContent='1〜'+n+'の整数を指定してください';
       move({from:'deck',index:0,count},$('#destination').value);
     },true]]);
+  for(let i=1;i<=5;i++){
+    const btn=makeButton(i+'枚',()=>move({from:'deck',index:0,count:i},'temp'));
+    btn.disabled=i>n;
+    $('#quickTake').append(btn);
+  }
   $('#all').onclick=()=>$('#amount').value=n;
+  $('#amount').onkeydown=e=>{
+    if(e.key==='Enter') $('#content .actions .primary').click();
+  };
+  $('#amount').select();
 }
 function locationOf(el) {
   const zone=el.closest('section');
@@ -555,8 +658,20 @@ function locationOf(el) {
   return {from:zone.dataset.zone,index:piece?Number(piece.dataset.index):null};
 }
 const main=$('main');
+function highlightLinks(piece) {
+  document.querySelectorAll('.lifeMatch').forEach(el=>el.classList.remove('lifeMatch'));
+  if(!piece?.dataset.life) return;
+  for(const number of piece.dataset.life.split(' ')){
+    document.querySelectorAll('[data-life~="'+number+'"]').forEach(el=>el.classList.add('lifeMatch'));
+  }
+}
+main.addEventListener('mouseover',e=>highlightLinks(e.target.closest('[data-life]')));
+main.addEventListener('mouseleave',()=>highlightLinks(null));
+main.addEventListener('focusin',e=>highlightLinks(e.target.closest('[data-life]')));
+main.addEventListener('focusout',()=>highlightLinks(null));
 main.onclick=e=>{
   const b=e.target.closest('button');
+  if(e.target.closest('#manaMode')) return;
   if(b?.dataset.rite) return run({type:'zeronRite',rite:b.dataset.rite});
   if(b?.id==='doruUnseal') return run({type:'dorumagedonUnseal'});
   if(b?.id==='doruSeal') return run({type:'dorumagedonSeal'});
@@ -998,6 +1113,9 @@ $('#images').onclick=()=>{
   showImages();
 };
 $('#help').onclick=()=>openPanel('操作方法',`
+  <p><b>マナ</b>　1列に収まらないときは一覧に切り替わります。点線と金色の矢印はタップ中です。左のメニューで表示を固定できます。</p>
+  <p><b>山札の上から移動</b>　1〜5枚のボタンでどこでもないゾーンに直接移動します。枚数入力と移動先の指定もできます。</p>
+  <p><b>EXライフ</b>　バトルゾーンかシールドでカードを選んで「EXライフ」を押します。対応する2枚に同じ番号が付き、シールド単体に目印を付けることもできます。</p>
   <p><b>移動・タップ</b>　カードをドラッグするか、カードと移動先を順にクリックします。バトルゾーンとマナゾーンのカード（および卍誕後の零龍など）は2連打でもタップ・アンタップできます。</p>
   <p><b>アドバンス（零龍・超GR・超次元）</b>　零龍は4つの「儀」をクリックしてリンクすると零龍卍誕します。超GRゾーンの「GR召喚」で上から1枚をバトルゾーンに出せ、場を離れたGR・超次元カードはルール通り元の外部ゾーンへ戻ります。</p>
   <p><b>並べ替え</b>　手札やどこでもないゾーンでは、移したい位置のカードにドラッグします。「複数選択」ではクリックした順にまとめて移動できます。</p>

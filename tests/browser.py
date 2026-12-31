@@ -29,6 +29,8 @@ def exercise(page):
     assert zone('shield').locator('.cardBack').count() == 5
     assert zone('deck').locator('.cardBack').count() == 1
     assert zone('hand').locator('strong').count() == 5
+    test_zone_controls(page)
+    assert board() == initial
     card("hand").drag_to(card("shield"))
     button("表向きで置く")
     card("hand").click()
@@ -105,6 +107,82 @@ def exercise(page):
     test_text_and_moves(page)
     test_import(page)
     assert not errors, errors
+
+
+def test_zone_controls(page):
+    def zone(name):
+        return page.locator(f'[data-zone="{name}"]')
+
+    def click(text):
+        page.get_by_role('button', name=text, exact=True).click()
+
+    for n in range(1, 6):
+        page.click('#take')
+        click(f'{n}枚')
+        assert zone('temp').locator('.piece').count() == n
+        assert page.evaluate('historyLog.state.deck.length') == 30 - n
+        page.click('#undo')
+    page.click('#take')
+    page.fill('#amount', '31')
+    page.press('#amount', 'Enter')
+    assert page.inner_text('#error') and page.evaluate('historyLog.state.deck.length') == 30
+    page.fill('#amount', '27')
+    page.press('#amount', 'Enter')
+    assert zone('temp').locator('.piece').count() == 27
+    page.click('#take')
+    assert page.locator('#quickTake button:disabled').count() == 2
+    page.click('#close')
+    page.click('#undo')
+    page.click('#take')
+    page.fill('#amount', '15')
+    page.select_option('#destination', 'mana')
+    click('移動する')
+    assert zone('mana').locator('.compact .piece').count() == 15
+    assert zone('mana').locator('.cards').evaluate('el=>el.scrollWidth===el.clientWidth')
+    mana = zone('mana').locator('.card').first
+    mana.dblclick()
+    assert zone('mana').locator('.tapped .manaState svg').count() == 1
+    assert zone('mana').locator('.manaCount b').inner_text() == '14'
+    mana.click()
+    click('裏返す')
+    assert mana.locator('.manaName').inner_text() == '裏向き'
+    assert mana.locator('.manaCost').inner_text() == '?'
+    page.select_option('#manaMode', 'normal')
+    assert not mana.locator('.manaSummary').is_visible()
+    page.select_option('#manaMode', 'compact')
+    mana.drag_to(zone('hand'))
+    assert zone('mana').locator('.piece').count() == 14
+    page.select_option('#manaMode', 'auto')
+    for _ in range(4):
+        page.click('#undo')
+    zone('hand').locator('.card').first.drag_to(zone('battle'))
+    zone('battle').locator('.card').first.click()
+    click('EXライフ')
+    click('山札の上から1枚追加')
+    assert page.locator('[data-life="1"]').count() == 2
+    assert zone('shield').locator('.card').count() == 6
+    assert '裏向き' in zone('shield').locator('.card').last.get_attribute('aria-label')
+    zone('shield').locator('.card').last.hover()
+    assert page.locator('.lifeMatch').count() == 2
+    zone('shield').locator('.card').last.drag_to(zone('grave'))
+    assert page.locator('[data-life]').count() == 0
+    page.click('#undo')
+    assert page.locator('[data-life]').count() == 2
+    page.click('#undo')
+    zone('shield').locator('.card').first.click()
+    click('EXライフ')
+    click('目印だけ付ける')
+    assert page.locator('[data-life]').count() == 1
+    zone('shield').locator('.card').first.click()
+    click('EX 1 設定')
+    page.locator('.lifeOptions button').first.click()
+    assert page.locator('[data-life]').count() == 2
+    zone('battle').locator('.card').first.click()
+    click('EX 1 設定')
+    click('目印を外す')
+    assert not page.locator('[data-life]').count()
+    for _ in range(4):
+        page.click('#undo')
 
 
 def test_images(page):

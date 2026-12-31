@@ -198,3 +198,71 @@ textarea.shortArea{height:76px}
   aside section h2{width:100%;padding-left:0}
   header{gap:3px}
 }
+
+/* Keep the mana controls in the zone's existing label column. */
+[data-zone=mana] h2{width:clamp(125px,11vw,165px);align-content:start}
+.manaCount{width:100%;font-size:12px;color:#adbfcc;font-weight:500;font-variant-numeric:tabular-nums}
+.manaCount b{color:var(--mint);font-size:15px}
+#manaMode{pointer-events:auto;padding:4px 6px;font-size:12px;background:#192f37;border-color:#335059}
+.manaSummary{display:none}
+[data-zone=mana] .cards{margin-right:0;gap:8px}
+[data-zone=mana] .compact{
+  display:grid;grid-template-columns:repeat(auto-fit,minmax(109px,1fr));
+  grid-auto-rows:clamp(37px,5.35vh,54px);align-content:safe center;gap:6px;padding:6px 10px;
+}
+.compact .piece,.compact .piece .card{width:100%;height:100%;min-width:0;transform:none;border-radius:7px}
+.compact .card>:not(.manaSummary){display:none}
+.compact .manaSummary{
+  display:flex;gap:6px;align-items:center;padding:3px 6px;width:100%;height:100%;
+  color:#ecf5fa;background:color-mix(in srgb,var(--ink) 10%,#101d2a);
+  border:1px solid color-mix(in srgb,var(--ink) 35%,#162535);
+  border-radius:inherit;pointer-events:none;
+}
+.manaCost{flex:none;border-radius:5px;min-width:20px;padding:1px 3px;color:#0d1b28;background:var(--ink);font-size:12px}
+.manaName{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;white-space:normal;text-align:left;font-size:12px;line-height:1.24;overflow-wrap:anywhere}
+.compact .tapped .manaSummary{background:#111923;color:#abb5c2;border-style:dashed}
+.compact .tapped .manaCost{opacity:.63}
+.manaState{margin-left:auto;color:#ffcd77;flex:none;width:16px;height:16px}
+.manaState:empty{display:none}
+.compact .tapped .manaName{font-size:11px}
+@media(max-width:1120px){
+  [data-zone=mana] .compact{grid-template-columns:repeat(auto-fit,minmax(92px,1fr));gap:4px}
+  .compact .manaSummary{gap:4px;padding:2px 4px}
+  .manaName{font-size:11px}
+}
+@media(max-width:990px){
+  [data-zone=mana] .compact{grid-template-columns:repeat(auto-fit,minmax(77px,1fr));grid-auto-rows:35px}
+  .compact .tapped .manaCost{display:none}
+}
+[data-zone=shield] .cards:has(.piece:nth-child(6)){
+  --normal-width:var(--w);container-type:inline-size;gap:8px;margin-right:0;
+}
+[data-zone=shield] .cards:has(.piece:nth-child(6)) .piece{
+  --w:min(var(--normal-width),max(48px,calc((100cqw + 8px) / var(--shield-count) - 8px)));
+  --h:calc(var(--w)*1.4);
+}
+.quickTitle,#quickTake{display:flex;align-items:center;justify-content:space-between;gap:8px}
+.quickTitle{color:var(--mint);font-weight:650}
+#quickTake button{flex:1;padding:12px 5px;font-size:16px;color:var(--mint);background:#163438;border-color:#306458}
+#quickTake button:enabled:hover{color:#102520;background:var(--mint)}
+@media(min-height:781px) and (max-height:920px) {
+  aside:not(.has-extra) [data-zone=deck] .actions button{padding-block:3px}
+}
+.manualTake{border-top:1px solid var(--edge);padding-top:15px;align-items:end}
+.piece[data-life] .card{box-shadow:0 0 0 2px #f7c45d,0 3px 11px #0b102599}
+.lifeBadge{
+  position:absolute;top:0;left:50%;transform:translate(-50%,-25%);display:flex;align-items:center;gap:3px;
+  pointer-events:none;white-space:nowrap;border-radius:6px;padding:2px 6px;background:#ffd477;
+  color:#342207;box-shadow:0 2px 5px #10101866;font-size:11px;font-weight:800;
+}
+.lifeBadge .icon{width:13px;height:13px;fill:#503507}
+[data-zone=battle] .lifeBadge{top:auto;bottom:0;transform:translate(-50%,30%)}
+[data-zone=battle] .stacked .lifeBadge{left:0;transform:translate(-8%,30%)}
+.piece.lifeMatch .card{box-shadow:0 0 0 3px #fff2ac,0 0 17px #ffd370a8}
+.lifeMatch .lifeBadge{background:#fff2ac}
+.lifeOptions{display:grid;gap:6px;max-height:42vh;overflow:auto;color:var(--muted)}
+.lifeOptions button{justify-content:flex-start;white-space:normal;text-align:left;overflow-wrap:anywhere}
+.lifeOptions .linked{color:#ffd477;border-color:#ffd477;opacity:1}
+footer{overflow-x:auto}
+footer b{min-width:56px}
+footer button{flex:none}

@@ -25,6 +25,7 @@ const Table = (() => {
   function deal(rawCfg = {}) {
     const cfg = normalizeConfig(rawCfg);
     const state = Object.fromEntries(zones.map(z => [z, []]));
+    state.extraLife = [];
     state.total = cfg.main + cfg.gr + cfg.spatial;
     state.deck = Array.from({length: cfg.main}, (_, id) => single({id, down: true}));
     shuffle(state.deck);
@@ -96,10 +97,48 @@ const Table = (() => {
     }
   }
 
+  // Link individual cards, not their positions. Stacking and removing unrelated
+  // cards must not transfer a marker to a different shield or creature.
+  function contains(groups, id) {
+    return groups.some(p => p.cards.some(c => c.id === id));
+  }
+
+  function setExtraLife(state, action) {
+    const links = state.extraLife;
+    const battleId = action.battleId ?? null;
+    let shieldId = action.shieldId;
+    if (battleId !== null && !contains(state.battle, battleId))
+      throw Error('バトルゾーンのカードを選んでください');
+    if (action.fromDeck) {
+      if (battleId === null || !state.deck.length) throw Error('山札から追加できません');
+      const top = state.deck.shift();
+      top.cards[0].down = true;
+      shieldId = top.cards[0].id;
+      state.shield.push(top);
+    }
+    if (!contains(state.shield, shieldId)) throw Error('シールドを選んでください');
+    const existing = links.find(link => link.shieldId === shieldId);
+    if (battleId !== null && links.some(link => link !== existing && link.battleId === battleId))
+      throw Error('このカードにはすでにEXライフがあります');
+    if (existing) {
+      existing.battleId = battleId;
+    } else {
+      let number = 1;
+      while (links.some(link => link.number === number)) number++;
+      links.push({number, shieldId, battleId});
+    }
+  }
+
   function apply(state, action, cfg) {
     const {type, from, index, part, count = 1, to, target, bottom, position, down} = action;
     if (type === 'deal') return deal(cfg);
     const next = structuredClone(state);
+    if (type === 'extraLife' || type === 'clearExtraLife') {
+      if (type === 'extraLife') setExtraLife(next, action);
+      else next.extraLife = next.extraLife.filter(link => link.shieldId !== action.shieldId);
+      validate(next);
+      return next;
+    }
     if (type === 'shuffle') {
       const zone = action.zone || 'deck';
       if (!['deck', 'gr'].includes(zone)) throw Error('この操作はできません');
@@ -250,6 +289,11 @@ const Table = (() => {
         }
       }
     } else throw Error('この操作はできません');
+    if (type === 'move' && (from === 'shield' || from === 'battle')) {
+      next.extraLife = next.extraLife.filter(link =>
+        contains(next.shield, link.shieldId) &&
+        (link.battleId === null || contains(next.battle, link.battleId)));
+    }
     validate(next);
     return next;
   }

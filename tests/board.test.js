@@ -2,6 +2,58 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const {History, validate} = require('../board.js');
 
+test('EX life pairs the hidden top card with a battle card and restores exact history',()=>{
+  const {log,move}=start();
+  move('hand','battle');
+  const before=structuredClone(log.state);
+  const battleId=before.battle[0].cards[0].id;
+  const shieldId=before.deck[0].cards[0].id;
+  log.run({type:'extraLife',battleId,fromDeck:true});
+  assert.deepEqual(log.state.extraLife,[{number:1,battleId,shieldId}]);
+  assert.deepEqual(log.state.shield.at(-1).cards,[{id:shieldId,down:true}]);
+  assert.equal(log.state.deck.length,before.deck.length-1);
+  assert.throws(()=>log.run({type:'extraLife',battleId,fromDeck:true}));
+  assert.equal(log.state.deck.length,before.deck.length-1);
+  log.undo();
+  assert.deepEqual(log.state,before);
+  log.redo();
+  move('hand','shield',{target:5,down:false});
+  move('hand','battle',{target:0});
+  move('shield','hand',{index:5,part:0});
+  move('battle','grave',{part:0});
+  assert.equal(log.state.extraLife[0].shieldId,shieldId);
+  move('shield','grave',{index:5});
+  assert.deepEqual(log.state.extraLife,[]);
+  assert.equal(log.state.battle[0].cards[0].id,battleId);
+  log.undo();
+  move('battle','hand');
+  assert.deepEqual(log.state.extraLife,[]);
+  assert.equal(log.state.shield[5].cards[0].id,shieldId);
+  log.undo();
+  log.run({type:'deal'});
+  assert.deepEqual(log.state.extraLife,[]);
+});
+
+test('existing shields can be marked, paired, and cleared with no moves or disclosure',()=>{
+  const {log,move}=start();
+  move('hand','battle');
+  const shieldId=log.state.shield[2].cards[0].id;
+  const second=log.state.shield[4].cards[0].id;
+  const battleId=log.state.battle[0].cards[0].id;
+  const original=structuredClone(log.state.shield);
+  log.run({type:'extraLife',shieldId});
+  log.run({type:'extraLife',shieldId:second});
+  log.run({type:'extraLife',shieldId,battleId});
+  assert.deepEqual(log.state.extraLife.map(l=>l.number),[1,2]);
+  assert.equal(log.state.extraLife[0].battleId,battleId);
+  log.run({type:'clearExtraLife',shieldId});
+  assert.deepEqual(log.state.extraLife,[{number:2,shieldId:second,battleId:null}]);
+  assert.deepEqual(log.state.shield,original);
+  move('deck','temp',{count:30});
+  assert.throws(()=>log.run({type:'extraLife',battleId,fromDeck:true}));
+  assert.equal(log.state.shield.length,5);
+});
+
 test('reordering and multiple selection preserve the chosen order and undo together',()=>{
   const {log,move}=start();
   move('deck','temp',{count:5});
